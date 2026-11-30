@@ -33,6 +33,7 @@ mod readme;
 mod report;
 pub mod stack;
 mod standard;
+pub mod summary;
 
 use std::cell::OnceCell;
 use std::error::Error;
@@ -558,7 +559,7 @@ pub fn run(args: DoctorArgs) -> Result<bool, Box<dyn Error>> {
         };
         for path in &paths {
             if !path.is_dir() {
-                return Err(format!("`{}` is not a directory - `lyrn doctor` examines a repository", path.display()).into());
+                return Err(crate::fail::not_a_directory(path, "doctor"));
             }
         }
         (paths.into_iter().map(report::Target::path).collect(), Vec::new())
@@ -571,19 +572,19 @@ pub fn run(args: DoctorArgs) -> Result<bool, Box<dyn Error>> {
     let passed = reports.iter().all(report::Report::passed);
     let standard = stack::Standard::read();
     if args.json {
-        println!("{}", report::json(&reports, &skipped, &standard));
+        crate::out::raw(&format!("{}\n", report::json(&reports, &skipped, &standard)));
     } else if reports.len() == 1 && !args.all {
-        print!("{}", report::render_one(&reports[0], &standard));
+        say_part!("{}", report::render_one(&reports[0], &standard));
     } else {
-        print!("{}", report::render_table(&reports, &skipped, &standard, args.all));
+        say_part!("{}", report::render_table(&reports, &skipped, &standard, args.all));
     }
     Ok(passed)
 }
 
 fn explain(rule: Rule) {
-    println!("{} - {}\n", rule.name(), rule.summary());
-    println!("{}", rule.lesson().trim_end());
-    println!("\nMore: {DOCS}#{}", rule.name());
+    say!("{} - {}\n", rule.name(), rule.summary());
+    say!("{}", rule.lesson().trim_end());
+    say!("\nMore: {DOCS}#{}", rule.name());
 }
 
 /// `n thing` or `n things`, for counts in findings.

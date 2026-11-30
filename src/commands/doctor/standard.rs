@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use super::{Finding, Outcome, Repair, Repo, plural, some_of};
+use super::{Finding, Outcome, Repair, Repo, plural, some_of, summary};
 use crate::commands::assets;
 use crate::repo::already_there;
 use crate::template::{self, Kind};
@@ -31,6 +31,28 @@ pub fn check(repo: &Repo) -> Outcome {
                 some_of(&unresolved, 5)
             ))
             .fix("keep what both sides meant between `<<<<<<< yours` and `>>>>>>> standard ...`, drop the markers, commit"),
+        );
+    }
+
+    // The job a tag waits for answers for every other job of the file, or a
+    // job it leaves out can be red under a release.
+    if let Some(text) = repo.read_text(summary::FILE)
+        && let Some(unwaited) = summary::unwaited(&text).filter(|u| !u.is_empty())
+    {
+        let jobs: Vec<String> = unwaited.iter().map(|j| format!("`{j}`")).collect();
+        findings.push(
+            Finding::fail(format!(
+                "the `ci` job of {} does not wait for {}: a release tag would go out with {} red",
+                summary::FILE,
+                jobs.join(", "),
+                if jobs.len() == 1 { "it" } else { "them" }
+            ))
+            .fix("list every other job of the file under its `needs`")
+            .repair(Repair::new(
+                summary::FILE,
+                summary::wait_for_every_job(&text),
+                "lists every job under the `ci` job's needs",
+            )),
         );
     }
 
@@ -160,5 +182,23 @@ mod tests {
 
         let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), ("assets/logo.svg", "<svg/>")]);
         assert!(matches!(check_mark(&repo), Outcome::Pass(_)));
+    }
+
+    /// A job of the repository's own that the tag's check does not wait for
+    /// is found, and the repair makes it wait.
+    #[test]
+    fn the_check_a_tag_waits_for_waits_for_every_job() {
+        let ci = "jobs:\n  check:\n    runs-on: x\n  web:\n    runs-on: x\n  ci:\n    if: always()\n    needs:\n      - check\n    runs-on: x\n";
+        let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), (summary::FILE, ci)]);
+        let Outcome::Found(findings) = check(&repo) else {
+            panic!("a summary job that skips `web` passed");
+        };
+        let finding = findings.iter().find(|f| f.what.contains("does not wait for `web`")).expect("the job is named");
+        let repaired = String::from_utf8_lossy(&finding.repair.as_ref().expect("a repair").contents).into_owned();
+        assert_eq!(summary::unwaited(&repaired), Some(Vec::new()), "{repaired}");
+
+        let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), (summary::FILE, &repaired)]);
+        let waits = |outcome: &Outcome| matches!(outcome, Outcome::Found(f) if f.iter().any(|f| f.what.contains("does not wait for")));
+        assert!(!waits(&check(&repo)), "a summary that waits for every job is not a finding");
     }
 }

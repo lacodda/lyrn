@@ -96,6 +96,13 @@ does not parse. A repository on an older
 [version of the standard](/concepts/the-standard-by-version/) than lyrn writes
 warns, with `lyrn upgrade` as the way forward.
 
+The `ci` job that ends `.github/workflows/ci.yml` is the one check a release
+tag waits for, so it has to wait for every other job of the file: one it does
+not list - a `frontend` the repository added - can be red under a release.
+Such a job fails the rule, and `--fix` lists every job under the `ci` job's
+`needs`, in the order the file has them. `lyrn upgrade` writes the list that
+way too.
+
 ### changelog
 
 Every release in `CHANGELOG.md` starts after a blank line. git-cliff writes the
@@ -157,7 +164,9 @@ prose, four words or more in a row. In code only the comments are read, and
 what a comment quotes is a citation; in Markdown, code and emphasis are shown
 rather than said; JSON, CSV and the like are values. A word typed partly in a
 Cyrillic layout - `command` whose `c` is Cyrillic - fails anywhere outside a
-test: it looks right, and search and spelling miss it. Commit subjects in
+test: it looks right, and search and spelling miss it. The letter of a string's
+escape is the escape's, not the word's: `"\nПоследний"` is a line break and a
+word. Commit subjects in
 another language warn, since only a rewrite takes them out.
 
 ### private
