@@ -101,7 +101,7 @@ pub fn run(args: CiArgs) -> Result<bool, Box<dyn Error>> {
     let git = Git::open(&path).ok_or_else(|| crate::fail::not_in_a_repository(&path, "ci"))?;
     let root = git.root().to_path_buf();
     let head = git.run(&["rev-parse", "HEAD"]).map(|s| s.trim().to_string()).ok_or_else(|| {
-        Recipe::new(
+        Recipe::boxed(
             "the repository has no commit yet - CI runs on a commit",
             "commit the files, then run `lyrn ci` again",
         )

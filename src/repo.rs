@@ -133,7 +133,7 @@ pub fn detect(root: &Path, facts: &Facts) -> Result<(Form, Option<&'static str>)
         if root.join("src").join("main.rs").is_file() || root.join("src").join("bin").is_dir() || cargo.contains_key("bin") {
             return Ok((Form::Cli, None));
         }
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             "this is a library crate, and lyrn has no form for one on its own",
             "pass `--form` if it is one of `lyrn forms`",
         ));
@@ -146,7 +146,7 @@ pub fn detect(root: &Path, facts: &Facts) -> Result<(Form, Option<&'static str>)
             return Ok((Form::Spa, None));
         }
     }
-    Err(Recipe::new(
+    Err(Recipe::boxed(
         format!("cannot tell what `{}` is - no lyrn.toml, Cargo.toml, or package.json on Vite", root.display()),
         format!(
             "pass `--form` (one of: {})",

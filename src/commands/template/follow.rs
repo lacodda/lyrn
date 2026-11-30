@@ -50,10 +50,10 @@ pub fn run(paths: &[PathBuf], dry_run: bool) -> Result<(), Box<dyn Error>> {
 
 fn follow(root: &Path, dry_run: bool) -> Result<(), Box<dyn Error>> {
     let Some(earlier) = Exported::read(root)? else {
-        return Err(Recipe::new("it holds no template.toml", "follow a template `lyrn template export` wrote"));
+        return Err(Recipe::boxed("it holds no template.toml", "follow a template `lyrn template export` wrote"));
     };
     if !is_top_level(root) {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             "it is not the top of a git repository: a template is followed by its commits and tags",
             "name the directory at the top of the template's repository",
         ));
@@ -61,8 +61,8 @@ fn follow(root: &Path, dry_run: bool) -> Result<(), Box<dyn Error>> {
     require_clean(root)?;
     git(root, &["pull", "--ff-only", "--quiet"]).map_err(|e| format!("could not bring it level with its upstream: {e}"))?;
     git(root, &["fetch", "--tags", "--quiet"]).map_err(|e| format!("could not read its tags: {e}"))?;
-    let url =
-        git(root, &["remote", "get-url", "origin"]).map_err(|_| Recipe::new("it has no `origin` to push to", "add one with `git remote add origin <url>`"))?;
+    let url = git(root, &["remote", "get-url", "origin"])
+        .map_err(|_| Recipe::boxed("it has no `origin` to push to", "add one with `git remote add origin <url>`"))?;
     let slug = github::slug_of(url.trim()).ok_or_else(|| format!("its origin `{}` is not a GitHub repository, whose CI lyrn asks about", url.trim()))?;
 
     let version = env!("CARGO_PKG_VERSION");
@@ -110,7 +110,7 @@ fn follow(root: &Path, dry_run: bool) -> Result<(), Box<dyn Error>> {
     let message = format!("{tag}: the {form} form of lyrn {version}");
     git(root, &["tag", "--annotate", &tag, "-m", &message, &commit])?;
     git(root, &["push", "--quiet", "origin", &format!("refs/tags/{tag}")]).map_err(|e| {
-        Recipe::new(
+        Recipe::boxed(
             format!("the tag {tag} is made here, but the push failed: {e}"),
             format!("`git push origin {tag}` once it can"),
         )
@@ -152,13 +152,13 @@ fn wait_for_ci(slug: &str, commit: &str) -> Result<(), Box<dyn Error>> {
                 return Ok(());
             }
             github::Verdict::Failed(names) => {
-                return Err(Recipe::new(
+                return Err(Recipe::boxed(
                     format!("the CI of {slug} at {} failed: {}; nothing was tagged", github::short(commit), names.join(", ")),
                     "mend the form in lyrn, and follow again with the lyrn that has it",
                 ));
             }
             github::Verdict::NoCi if started.elapsed() > NO_CI_FOR => {
-                return Err(Recipe::new(
+                return Err(Recipe::boxed(
                     format!(
                         "no CI ran on {} in five minutes; nothing was tagged - a template is used only at a tag whose CI passed",
                         github::short(commit)
@@ -167,7 +167,7 @@ fn wait_for_ci(slug: &str, commit: &str) -> Result<(), Box<dyn Error>> {
                 ));
             }
             github::Verdict::Running(names) if started.elapsed() > RUNNING_FOR => {
-                return Err(Recipe::new(
+                return Err(Recipe::boxed(
                     format!(
                         "the CI of {} has run for an hour ({}); nothing was tagged",
                         github::short(commit),
@@ -215,7 +215,7 @@ pub(crate) fn require_clean(root: &Path) -> Result<(), Box<dyn Error>> {
         let status = git(root, &["status", "--porcelain"])?;
         if !status.trim().is_empty() {
             let files: Vec<&str> = status.lines().map(|l| l.get(3..).unwrap_or(l)).collect();
-            return Err(Recipe::new(
+            return Err(Recipe::boxed(
                 format!(
                     "nothing was written: it has changes not yet committed, which the export would write over:\n  {}",
                     files.join("\n  ")

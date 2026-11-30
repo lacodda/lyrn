@@ -52,7 +52,7 @@ pub fn run(args: OpenArgs) -> Result<(), Box<dyn Error>> {
 pub fn address(repo: &Repo, product: &Product, place: Place) -> Result<String, Box<dyn Error>> {
     let github = || {
         product.github.clone().ok_or_else(|| {
-            Recipe::new(
+            Recipe::boxed(
                 "no GitHub repository is named here: `origin` points at none, and no manifest says `repository`",
                 "point `origin` at the repository on GitHub, or name it in a manifest's `repository`",
             )
@@ -66,7 +66,7 @@ pub fn address(repo: &Repo, product: &Product, place: Place) -> Result<String, B
     Ok(match place {
         Place::Repo => format!("https://github.com/{}", github()?),
         Place::Docs => Site::read(repo).as_ref().and_then(site_address).ok_or_else(|| {
-            Recipe::new(
+            Recipe::boxed(
                 "no documentation site here whose config says where it is served",
                 "add one with `lyrn new <name> --form docs`",
             )
@@ -117,7 +117,7 @@ fn browse(url: &str) -> Result<(), Box<dyn Error>> {
         ("xdg-open", vec![url])
     };
     Process::new(program).args(&args).spawn().map(|_| ()).map_err(|e| {
-        Recipe::new(
+        Recipe::boxed(
             format!("could not open a browser with `{program}`: {e}"),
             "print the address instead with `lyrn open --print`",
         )

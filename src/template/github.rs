@@ -58,7 +58,7 @@ pub fn fetch(owner: &str, repo: &str, tag: &str) -> Result<Template, Box<dyn Err
     let commit = tags.iter().find(|t| t.name == tag).map(|t| t.commit.clone()).ok_or_else(|| {
         let newest: Vec<&str> = tags.iter().take(5).map(|t| t.name.as_str()).collect();
         if newest.is_empty() {
-            Recipe::new(
+            Recipe::boxed(
                 format!("`{name}` has no tags; a template is used at a tag, so its CI can be asked about exactly those files"),
                 "tag a commit of it whose CI passed",
             )
@@ -74,7 +74,7 @@ pub fn fetch(owner: &str, repo: &str, tag: &str) -> Result<Template, Box<dyn Err
     clone(&url, tag, &dir)?;
     let cloned = git_output(&dir, &["rev-parse", "HEAD"])?;
     if cloned != commit {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!(
                 "the tag `{tag}` of `{name}` moved while lyrn was reading it ({} became {}); nothing was generated",
                 short(&commit),
@@ -171,7 +171,7 @@ pub fn read_at(owner: &str, repo: &str, revisions: &[Revision<'_>]) -> Result<Ve
         if revision.held {
             let now = git_output(&dir, &["rev-parse", &format!("refs/tags/{}^{{commit}}", revision.tag)]).unwrap_or_default();
             if now != revision.commit {
-                return Err(Recipe::new(
+                return Err(Recipe::boxed(
                     format!(
                         "the tag `{}` of `{name}` moved while lyrn was reading it ({} became {}); nothing was written",
                         revision.tag,
@@ -315,18 +315,18 @@ impl Verdict {
         );
         match self {
             Verdict::Green => Ok(()),
-            Verdict::NoCi => Err(Recipe::new(
+            Verdict::NoCi => Err(Recipe::boxed(
                 format!(
                     "`{name}@{tag}` has no CI result on its commit {}; lyrn uses a template only once its own CI has generated and built it",
                     short(commit)
                 ),
                 own_risk,
             )),
-            Verdict::Running(names) => Err(Recipe::new(
+            Verdict::Running(names) => Err(Recipe::boxed(
                 format!("the CI of `{name}@{tag}` is still running ({})", names.join(", ")),
                 "try again once it finishes",
             )),
-            Verdict::Failed(names) => Err(Recipe::new(
+            Verdict::Failed(names) => Err(Recipe::boxed(
                 format!(
                     "the CI of `{name}@{tag}` failed: {}; lyrn does not generate from a template whose CI is red",
                     names.join(", ")
@@ -404,11 +404,11 @@ pub fn ci(name: &str, commit: &str) -> Result<Verdict, Box<dyn Error>> {
         }
         let spent = response.headers().get("x-ratelimit-remaining").is_some_and(|v| v == "0");
         Err(match status.as_u16() {
-            403 | 429 if spent => Recipe::new(
+            403 | 429 if spent => Recipe::boxed(
                 "GitHub's limit on anonymous questions is spent for the hour",
                 "run `gh auth login` or set GH_TOKEN to lift it",
             ),
-            404 if token.is_none() => Recipe::new(
+            404 if token.is_none() => Recipe::boxed(
                 format!("GitHub does not show the CI of `{name}`"),
                 "if it is private, run `gh auth login` or set GH_TOKEN so lyrn can ask",
             ),

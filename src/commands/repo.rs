@@ -49,7 +49,7 @@ pub fn run(args: RepoArgs) -> Result<bool, Box<dyn Error>> {
     }
     let product = Product::read(&repo);
     let slug = product.github.clone().ok_or_else(|| {
-        crate::fail::Recipe::new(
+        crate::fail::Recipe::boxed(
             "no GitHub repository is named here: `origin` points at none, and no manifest says `repository = \"https://github.com/OWNER/NAME\"`",
             "name it in the manifest, or add the remote",
         )
@@ -57,7 +57,7 @@ pub fn run(args: RepoArgs) -> Result<bool, Box<dyn Error>> {
     let wanted = Wanted::read(&repo, &product);
     let api = Api::new()?;
     if !api.signed_in() {
-        return Err(crate::fail::Recipe::new(
+        return Err(crate::fail::Recipe::boxed(
             "`lyrn repo` writes to GitHub, and there is no token to write with",
             "run `gh auth login`, or set GH_TOKEN",
         ));

@@ -45,7 +45,7 @@ fn repo_at(path: Option<PathBuf>) -> Result<Repo, Box<dyn Error>> {
 }
 
 fn site_of(repo: &Repo) -> Result<Site, Box<dyn Error>> {
-    Site::read(repo).ok_or_else(|| crate::fail::Recipe::new("this repository has no documentation site", "`lyrn new <name> --form docs` adds one"))
+    Site::read(repo).ok_or_else(|| crate::fail::Recipe::boxed("this repository has no documentation site", "`lyrn new <name> --form docs` adds one"))
 }
 
 fn content_dir(site: &Site) -> String {
@@ -57,7 +57,7 @@ fn content_dir(site: &Site) -> String {
 fn write_page(root: &Path, path: &str, text: &str) -> Result<(), Box<dyn Error>> {
     let file = root.join(path);
     if file.exists() {
-        return Err(crate::fail::Recipe::new(
+        return Err(crate::fail::Recipe::boxed(
             format!("{path} is already there"),
             "edit the page that is there, or move it aside to have it written again",
         ));
@@ -103,7 +103,7 @@ fn reference(command: Option<&str>, path: Option<PathBuf>) -> Result<(), Box<dyn
         }
     }
     match command {
-        Some(command) if wrote == 0 => Err(crate::fail::Recipe::new(
+        Some(command) if wrote == 0 => Err(crate::fail::Recipe::boxed(
             format!("the program has no command `{command}`"),
             format!("name one it has: {}", known.join(", ")),
         )),
@@ -172,7 +172,7 @@ fn page(dir: &str, title: &str, description: Option<&str>, path: Option<PathBuf>
     let title = naming::one_line(title);
     let slug = naming::slug(&title);
     if slug.is_empty() {
-        return Err(crate::fail::Recipe::new(
+        return Err(crate::fail::Recipe::boxed(
             format!("`{title}` leaves nothing for a file's name"),
             "write the title in English",
         ));
@@ -593,7 +593,7 @@ fn dev(path: Option<PathBuf>) -> Result<bool, Box<dyn Error>> {
     if !dir.join("node_modules").is_dir() {
         step!("Installing the site's dependencies in {}/...", site.dir);
         if !pnpm(&dir, "install")? {
-            return Err(crate::fail::Recipe::new(
+            return Err(crate::fail::Recipe::boxed(
                 format!("`pnpm install` failed in {}/", site.dir),
                 format!("run `pnpm install` in {}/ to see why", site.dir),
             ));

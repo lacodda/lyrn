@@ -28,10 +28,13 @@ fn new(title: &str, path: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     let title = naming::one_line(title);
     let slug = naming::slug(&title);
     if slug.is_empty() {
-        return Err(Recipe::new(format!("`{title}` leaves nothing for a file's name"), "write the title in English"));
+        return Err(Recipe::boxed(
+            format!("`{title}` leaves nothing for a file's name"),
+            "write the title in English",
+        ));
     }
     let log =
-        repo::decision_log(&root).ok_or_else(|| Recipe::new("this repository keeps no decisions in docs/adr/", "run `lyrn adopt`, which starts the log"))?;
+        repo::decision_log(&root).ok_or_else(|| Recipe::boxed("this repository keeps no decisions in docs/adr/", "run `lyrn adopt`, which starts the log"))?;
 
     let number = format!("{:04}", log.next_number());
     let name = format!("{number}-{slug}.md");

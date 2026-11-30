@@ -200,7 +200,7 @@ fn mark_the_choice(root: &Path) -> Result<bool, Box<dyn Error>> {
 pub fn read_mark(root: &Path) -> Result<Mark, Box<dyn Error>> {
     let read = |path: &str| std::fs::read(root.join(path)).ok();
     let (Some(l), Some(m), Some(s)) = (read(L), read(M), read(S)) else {
-        return Err(crate::fail::Recipe::new(
+        return Err(crate::fail::Recipe::boxed(
             "no masters in assets/: the mark's levels live there as logo.svg (L), logo-m.svg (M) and logo-s.svg (S)",
             "take them in from the mark's generator with `lyrn assets --from <directory>`",
         ));

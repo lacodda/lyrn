@@ -19,7 +19,7 @@ use crate::naming;
 pub fn run(args: InitArgs) -> Result<(), Box<dyn Error>> {
     let root = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
     if !root.is_dir() {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("`{}` is not a directory", root.display()),
             "`lyrn init` starts a project in a directory that exists; `lyrn new` creates one",
         ));
@@ -38,10 +38,10 @@ pub fn run(args: InitArgs) -> Result<(), Box<dyn Error>> {
 pub fn name_of(dir: &Path) -> Result<String, Box<dyn Error>> {
     let full = dir.canonicalize()?;
     let Some(name) = full.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-        return Err(Recipe::new(format!("`{}` has no name to take", dir.display()), "pass `--name`"));
+        return Err(Recipe::boxed(format!("`{}` has no name to take", dir.display()), "pass `--name`"));
     };
     naming::validate_name(&name).map_err(|reason| {
-        Recipe::new(
+        Recipe::boxed(
             format!("the directory is called `{name}`, which is not a project name: {reason}"),
             "pass `--name`",
         )

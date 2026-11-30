@@ -166,7 +166,7 @@ struct Session<'a> {
 impl<'a> Session<'a> {
     fn new(repo: &Repo, scratch: &'a Path) -> Result<Session<'a>, Box<dyn Error>> {
         let bash = crate::commands::ci::shell::bash()
-            .ok_or_else(|| Recipe::new("a transcript runs in bash, and no bash is installed here", crate::fail::install("bash")))?;
+            .ok_or_else(|| Recipe::boxed("a transcript runs in bash, and no bash is installed here", crate::fail::install("bash")))?;
         let product = Product::read(repo);
         let mut dirs: Vec<PathBuf> = Vec::new();
         for (manifest, bin) in product.programs() {

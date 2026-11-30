@@ -85,7 +85,7 @@ fn sample_context(form: Form) -> Context {
 fn export(form: Form, root: &Path, repo: Option<&str>) -> Result<(), Box<dyn Error>> {
     if let Some(earlier) = Exported::read(root)? {
         if earlier.form != form {
-            return Err(Recipe::new(
+            return Err(Recipe::boxed(
                 format!(
                     "`{}` is a template of the {} form; writing the {form} form over it would make it another template",
                     root.display(),

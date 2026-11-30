@@ -126,7 +126,7 @@ pub fn load(dir: &Path) -> Result<CargoTemplate, Box<dyn Error>> {
         .map(|(stage, _)| stage.clone())
         .collect();
     if !hooks.is_empty() {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!(
                 "the template runs Rhai hooks ({}), which lyrn does not run; without them it would generate a different project than cargo-generate does",
                 hooks.join(", ")
@@ -135,13 +135,13 @@ pub fn load(dir: &Path) -> Result<CargoTemplate, Box<dyn Error>> {
         ));
     }
     if !config.template.sub_templates.is_empty() {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("the template holds sub-templates ({})", config.template.sub_templates.join(", ")),
             "name the one you want by its directory: `--template <path>/<sub-template>`",
         ));
     }
     if !config.template.include.is_empty() && !config.template.exclude.is_empty() {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             "`cargo-generate.toml` sets both `include` and `exclude`; cargo-generate takes one or the other",
             "keep one of them in `cargo-generate.toml`",
         ));
@@ -390,7 +390,7 @@ fn answer(key: &str, placeholder: &Placeholder, answers: &Answers) -> Result<Val
 }
 
 fn missing(key: &str, placeholder: &Placeholder) -> Box<dyn Error> {
-    Recipe::new(
+    Recipe::boxed(
         format!("the template asks \"{}\" and there is nobody at a terminal to answer", placeholder.prompt),
         format!("pass `--define {key}=<value>`"),
     )

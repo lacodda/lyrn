@@ -52,7 +52,7 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
     let root = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
     let facts = Facts::read(&root)?;
     if !facts.has_lyrn_toml {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("`{}` has no lyrn.toml, so nothing says which standard it is on", root.display()),
             "`lyrn adopt` makes it a lyrn project first",
         ));
@@ -101,7 +101,7 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
     if in_git {
         let dirty = uncommitted(&root, &touched)?;
         if !dirty.is_empty() {
-            return Err(Recipe::new(
+            return Err(Recipe::boxed(
                 format!(
                     "nothing was written: the upgrade changes files with changes of your own not yet committed:\n  {}",
                     dirty.join("\n  ")
@@ -195,7 +195,7 @@ fn builtin_sides(root: &Path, facts: &Facts, stamp: &Stamp) -> Result<Option<Sid
             return Ok(None);
         }
         std::cmp::Ordering::Greater => {
-            return Err(Recipe::new(
+            return Err(Recipe::boxed(
                 format!("lyrn.toml says the standard {}, newer than {to}, which this lyrn writes", stamp.standard),
                 "update lyrn first: the installer, `cargo install lyrn` or `npm install -g lyrn`",
             ));
@@ -241,7 +241,7 @@ fn builtin_sides(root: &Path, facts: &Facts, stamp: &Stamp) -> Result<Option<Sid
 fn template_sides(root: &Path, facts: &Facts, stamp: &Stamp, owner: &str, repo: &str, tag: &str) -> Result<Option<Sides>, Box<dyn Error>> {
     let name = format!("{owner}/{repo}");
     if stamp.revision.is_empty() {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("lyrn.toml names the template {name}@{tag} and no `[template] revision`, so nothing says which commit to merge from"),
             "write the commit the project was generated from as `revision` under `[template]` in lyrn.toml",
         ));

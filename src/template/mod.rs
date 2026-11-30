@@ -240,7 +240,7 @@ pub fn for_host(form: Form, host: Option<&crate::host::Host>) -> Result<Template
                 native.form
             )
             .into()),
-            Kind::CargoGenerate(_) => Err(Recipe::new(
+            Kind::CargoGenerate(_) => Err(Recipe::boxed(
                 format!("`{}` stands in for the {form} form, but it is a cargo-generate template", dir.display()),
                 "rename it, and use it with `--template`",
             )),
@@ -341,7 +341,7 @@ pub fn resolve(spec: &str) -> Result<Template, Box<dyn Error>> {
     match parse_spec(spec)? {
         Spec::Path(dir) => {
             if !dir.is_dir() {
-                return Err(Recipe::new(
+                return Err(Recipe::boxed(
                     format!("`{}` is not a directory", dir.display()),
                     "check the path given to `--template`",
                 ));
@@ -349,12 +349,12 @@ pub fn resolve(spec: &str) -> Result<Template, Box<dyn Error>> {
             load_dir(&dir, Origin::Path(dir.clone()))
         }
         Spec::Local(name) => {
-            let base = local_templates_dir().ok_or_else(|| Recipe::new("there is no home directory to find ~/.lyrn/templates in", "set LYRN_HOME"))?;
+            let base = local_templates_dir().ok_or_else(|| Recipe::boxed("there is no home directory to find ~/.lyrn/templates in", "set LYRN_HOME"))?;
             let dir = base.join(&name);
             if !dir.is_dir() {
                 let message = format!("there is no template `{name}` in `{}`", base.display());
                 if name.parse::<Form>().is_ok() {
-                    return Err(Recipe::new(message, format!("the built-in form is `--form {name}`")));
+                    return Err(Recipe::boxed(message, format!("the built-in form is `--form {name}`")));
                 }
                 return Err(message.into());
             }
@@ -393,7 +393,7 @@ fn load_native(dir: &Path) -> Result<Native, Box<dyn Error>> {
         require_version(required)?;
     }
     let form = manifest.form.ok_or_else(|| {
-        Recipe::new(
+        Recipe::boxed(
             format!("`{}` names no `form`: a template is a version of one of lyrn's forms", manifest_path.display()),
             "see `lyrn forms`",
         )
@@ -510,7 +510,7 @@ fn require_version(required: &str) -> Result<(), Box<dyn Error>> {
     let wanted = parse(required).ok_or_else(|| format!("`lyrn = \"{required}\"` is not a version like `2.9.0`"))?;
     let running = parse(env!("CARGO_PKG_VERSION")).expect("the crate's own version parses");
     if running < wanted {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("the template needs lyrn {required} or newer, and this is {}", env!("CARGO_PKG_VERSION")),
             "update lyrn",
         ));

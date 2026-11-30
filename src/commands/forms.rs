@@ -30,7 +30,7 @@ pub fn run(args: FormsArgs) -> Result<(), Box<dyn Error>> {
     if args.consumers {
         let (repositories, _) = crate::rigger::line().map_err(|e| {
             if e.to_string().contains("not installed") {
-                crate::fail::Recipe::new(
+                crate::fail::Recipe::boxed(
                     "`--consumers` reads the line's repositories from rigger's record, and rigger is not installed here",
                     crate::fail::install("rigger"),
                 )

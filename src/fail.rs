@@ -10,7 +10,7 @@
 //!   → give the project another name, or `--path` another directory; `lyrn init` starts one in a directory that has files
 //! ```
 //!
-//! A recipe is attached where the error is made, with [`Recipe::new`], or
+//! A recipe is attached where the error is made, with [`Recipe::boxed`], or
 //! comes with the error's type ([`recipe_of`] knows them). Some errors have none: a file that does not parse says where, and
 //! the place is the recipe.
 
@@ -27,7 +27,7 @@ pub struct Recipe {
 impl Recipe {
     /// `what` went wrong; `then` is what gets past it, said as an instruction:
     /// "pass `--name`", "run `lyrn adopt` first".
-    pub fn new(what: impl Into<Box<dyn Error>>, then: impl Into<String>) -> Box<dyn Error> {
+    pub fn boxed(what: impl Into<Box<dyn Error>>, then: impl Into<String>) -> Box<dyn Error> {
         Box::new(Recipe {
             error: what.into(),
             then: then.into(),
@@ -75,7 +75,7 @@ pub fn recipe_of(error: &(dyn Error + 'static)) -> Option<String> {
 /// A path a command that reads a repository was given, and is not a
 /// directory.
 pub fn not_a_directory(path: &Path, command: &str) -> Box<dyn Error> {
-    Recipe::new(
+    Recipe::boxed(
         format!("`{}` is not a directory", path.display()),
         // Named by the command, not by its syntax: some take the path as an
         // argument and some as `--path`, and `--help` says which.
@@ -86,7 +86,7 @@ pub fn not_a_directory(path: &Path, command: &str) -> Box<dyn Error> {
 /// A directory that is not in a git repository, given to a command that
 /// reads one.
 pub fn not_in_a_repository(path: &Path, command: &str) -> Box<dyn Error> {
-    Recipe::new(
+    Recipe::boxed(
         format!("`{}` is not in a git repository", path.display()),
         format!("run `lyrn {command}` inside a repository's clone, or `git init` this one first"),
     )
@@ -100,7 +100,7 @@ pub fn could_not_start(program: impl AsRef<Path>, error: std::io::Error) -> Box<
     if error.kind() != std::io::ErrorKind::NotFound {
         return format!("`{program}` could not be started: {error}").into();
     }
-    Recipe::new(format!("`{program}` is not installed here, or not on PATH"), install(program))
+    Recipe::boxed(format!("`{program}` is not installed here, or not on PATH"), install(program))
 }
 
 /// Where a program lyrn starts comes from.
@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn the_recipe_is_found_under_the_error_it_was_attached_to() {
-        let error = Recipe::new("no lyrn.toml", "run `lyrn adopt` first");
+        let error = Recipe::boxed("no lyrn.toml", "run `lyrn adopt` first");
         assert_eq!(error.to_string(), "no lyrn.toml", "the recipe is not part of what went wrong");
         assert_eq!(recipe_of(error.as_ref()).as_deref(), Some("run `lyrn adopt` first"));
         let plain: Box<dyn Error> = "nothing to do".into();

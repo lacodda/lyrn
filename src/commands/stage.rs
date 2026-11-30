@@ -106,7 +106,7 @@ pub fn run(args: ReportArgs) -> Result<(), Box<dyn Error>> {
     }
     let repo = Repo::read(&path);
     let Some(git) = &repo.git else {
-        return Err(crate::fail::Recipe::new(
+        return Err(crate::fail::Recipe::boxed(
             format!("`{}` is not in a git repository, and a stage ends in a tag, which needs one", path.display()),
             "run `lyrn stage` inside a repository's clone, or `git init` this one first",
         ));

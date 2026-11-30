@@ -51,7 +51,7 @@ pub type Line = (Vec<(String, PathBuf)>, Vec<Skipped>);
 pub fn line() -> Result<Line, Box<dyn Error>> {
     let json = ask(&["--json", "project", "list"]).map_err(|reason| -> Box<dyn Error> {
         if reason.contains("not installed") {
-            Recipe::new(
+            Recipe::boxed(
                 "`--all` reads your projects from rigger's record, and rigger is not installed here",
                 format!("{}, or name the repositories instead", crate::fail::install("rigger")),
             )

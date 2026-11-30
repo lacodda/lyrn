@@ -48,7 +48,7 @@ fn root(path: Option<PathBuf>) -> Result<PathBuf, Box<dyn Error>> {
 /// The project's description and its stand.
 fn described(root: &Path) -> Result<(Described, Stand), Box<dyn Error>> {
     let described = Described::read(root)?.ok_or_else(|| {
-        Recipe::new(
+        Recipe::boxed(
             format!(
                 "no {} here: a stand is described in it - its port, what runs it, how its health is asked",
                 turnout::FILE
@@ -57,7 +57,7 @@ fn described(root: &Path) -> Result<(Described, Stand), Box<dyn Error>> {
         )
     })?;
     let stand = described.stand.clone().ok_or_else(|| {
-        Recipe::new(
+        Recipe::boxed(
             format!("{} describes no stand", turnout::FILE),
             "add a `stand` that says the port and what runs it",
         )
@@ -68,7 +68,7 @@ fn described(root: &Path) -> Result<(Described, Stand), Box<dyn Error>> {
 /// turnout's refusal, with what to do when it is not there at all.
 fn told(trouble: Trouble) -> Box<dyn Error> {
     match trouble {
-        Trouble::Missing => Recipe::new("turnout is not installed here, and a stand goes up through it", crate::fail::install("turnout")),
+        Trouble::Missing => Recipe::boxed("turnout is not installed here, and a stand goes up through it", crate::fail::install("turnout")),
         Trouble::Refused(said) => said.into(),
     }
 }
@@ -133,7 +133,7 @@ fn pick(targets: &[Target], server: Option<&str>, name: &str) -> Result<Option<T
             if server.is_some() {
                 Err(format!("{what} - turnout names it").into())
             } else {
-                Err(Recipe::new(what, "name the server with `--server`"))
+                Err(Recipe::boxed(what, "name the server with `--server`"))
             }
         }
     }
@@ -160,13 +160,13 @@ fn route(described: &Described, stand: &Stand, server: Option<&str>, dir: Option
                 } else {
                     (format!("it knows {}", known.join(", ")), "make one with `lyrn stand up --server NAME`")
                 };
-                return Err(Recipe::new(format!("turnout has no stand for {name} yet - {known}"), then));
+                return Err(Recipe::boxed(format!("turnout has no stand for {name} yet - {known}"), then));
             };
             (make_target(described, stand, server, dir, &servers)?, true)
         }
     };
     if !made && dir.is_some_and(|d| d != target.dir) {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("the stand is in {} already; --dir only says where the first one goes", target.dir),
             format!("move it with `turnout path edit {}`", target.path),
         ));
@@ -196,7 +196,7 @@ fn make_target(described: &Described, stand: &Stand, server: &str, dir: Option<&
     let name = &described.name;
     let Some(found) = servers.iter().find(|s| s.name == server) else {
         let known: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!(
                 "turnout has no server `{server}` - it knows {}",
                 if known.is_empty() { "none".to_string() } else { known.join(", ") }
@@ -216,7 +216,7 @@ fn make_target(described: &Described, stand: &Stand, server: &str, dir: Option<&
     let places = turnout::places().map_err(told)?;
     match places.iter().find(|p| p.name == place) {
         Some(existing) if existing.dir != dir => {
-            return Err(Recipe::new(
+            return Err(Recipe::boxed(
                 format!("turnout has a path `{place}` in {} already", existing.dir),
                 format!("pass `--dir {}` to deploy there", existing.dir),
             ));
@@ -349,14 +349,14 @@ fn standing(name: &str, server: Option<&str>) -> Result<Target, Box<dyn Error>> 
     let targets = turnout::targets().map_err(told)?;
     pick(&targets, server, name)?.ok_or_else(|| {
         let on = server.map(|s| format!(" on {s}")).unwrap_or_default();
-        Recipe::new(format!("{name} has no stand{on} yet"), "put it up with `lyrn stand up --server NAME`")
+        Recipe::boxed(format!("{name} has no stand{on} yet"), "put it up with `lyrn stand up --server NAME`")
     })
 }
 
 fn seed(root: &Path, server: Option<&str>) -> Result<(), Box<dyn Error>> {
     let (described, stand) = described(root)?;
     let seed = stand.seed.clone().ok_or_else(|| {
-        Recipe::new(
+        Recipe::boxed(
             format!("{} gives the stand no seed", turnout::FILE),
             "write one, or start a service with `--with demo`, whose rows say they are a demonstration",
         )
@@ -406,7 +406,7 @@ fn ask_until_it_answers(url: &str, wait: Duration) -> Result<String, Box<dyn Err
 fn image(root: &Path, server: Option<&str>) -> Result<(), Box<dyn Error>> {
     let (described, stand) = described(root)?;
     let image = stand.image.clone().ok_or_else(|| {
-        Recipe::new(
+        Recipe::boxed(
             format!("{} says nothing builds the stand's image", turnout::FILE),
             "set `stand.image` to the command that builds it",
         )
@@ -456,7 +456,7 @@ struct Run {
 fn image_in_ci(root: &Path) -> Result<(), Box<dyn Error>> {
     let workflow = root.join(".github").join("workflows").join(IMAGE_WORKFLOW);
     if !workflow.is_file() {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("no .github/workflows/{IMAGE_WORKFLOW} here: it is the build in CI"),
             "take it from the service form, which writes it",
         ));
@@ -464,18 +464,18 @@ fn image_in_ci(root: &Path) -> Result<(), Box<dyn Error>> {
     let repo = crate::commands::check::product::Product::read(&crate::commands::doctor::Repo::on_disk(root))
         .github
         .ok_or_else(|| {
-            Recipe::new(
+            Recipe::boxed(
                 "no GitHub repository is named here: `origin` points at none",
                 "add the remote with `git remote add origin <url>`",
             )
         })?;
-    let head = git(root, &["rev-parse", "HEAD"]).ok_or_else(|| Recipe::new("this is not a repository with a commit", "commit first"))?;
+    let head = git(root, &["rev-parse", "HEAD"]).ok_or_else(|| Recipe::boxed("this is not a repository with a commit", "commit first"))?;
     let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"])
         .filter(|b| b != "HEAD")
-        .ok_or_else(|| Recipe::new("HEAD is on no branch: the run is asked for a branch", "check out a branch"))?;
+        .ok_or_else(|| Recipe::boxed("HEAD is on no branch: the run is asked for a branch", "check out a branch"))?;
     let pushed = git(root, &["rev-parse", "@{upstream}"]);
     if pushed.as_deref() != Some(head.as_str()) {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("{branch} on GitHub is not HEAD"),
             "push first: the run builds what the branch is there",
         ));
@@ -483,7 +483,7 @@ fn image_in_ci(root: &Path) -> Result<(), Box<dyn Error>> {
 
     let api = crate::github::Api::new()?;
     if !api.signed_in() {
-        return Err(Recipe::new("no GitHub token at hand", "set GH_TOKEN, or run `gh auth login`"));
+        return Err(Recipe::boxed("no GitHub token at hand", "set GH_TOKEN, or run `gh auth login`"));
     }
     let runs = |api: &crate::github::Api| -> Result<Vec<Run>, Box<dyn Error>> {
         let found = api.get(&format!(

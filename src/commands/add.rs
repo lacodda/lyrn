@@ -28,7 +28,7 @@ pub fn run(args: AddArgs) -> Result<(), Box<dyn Error>> {
         None => std::env::current_dir()?,
     };
     let frontend = frontend_of(&start).ok_or_else(|| {
-        Recipe::new(
+        Recipe::boxed(
             format!("no components.json in {} or above it", start.display()),
             "run `lyrn add` in a project drawn with dowel (the spa and desktop forms, or a service's frontend/), or pass its `--path`",
         )
@@ -97,7 +97,7 @@ struct Added {
 fn add(frontend: &Path, places: &Places, catalogue: &Catalogue, names: &[String]) -> Result<Added, Box<dyn Error>> {
     for name in names {
         if let Some(short) = name.strip_prefix(crate::commands::new::blocks::PREFIX) {
-            return Err(Recipe::new(
+            return Err(Recipe::boxed(
                 format!("`{name}` is how `lyrn new --with` names a block"),
                 format!("ask for `{short}-screen`, which is what the registry calls it"),
             ));
@@ -114,7 +114,7 @@ fn add(frontend: &Path, places: &Places, catalogue: &Catalogue, names: &[String]
             }
             Kind::Bundle => {}
             Kind::Other(kind) => {
-                return Err(Recipe::new(
+                return Err(Recipe::boxed(
                     format!("`{}` is a {kind} item, which comes with dowel-ui itself rather than as a copy", item.name),
                     "import the theme with `@import 'dowel-ui/theme.css'`",
                 ));

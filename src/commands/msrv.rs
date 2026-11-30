@@ -163,12 +163,12 @@ pub fn run(args: PathArgs) -> Result<(), Box<dyn Error>> {
     let repo = Repo::read(&path);
     let roots = build_roots(&repo.root)?;
     if roots.is_empty() {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("`{}` has no Cargo.toml", repo.root.display()),
             "run `lyrn msrv` in a Rust project, or name its directory: `lyrn msrv <PATH>`",
         ));
     }
-    let stable = rustc_version("stable").ok_or_else(|| Recipe::new("cannot ask rustup for the stable toolchain", crate::fail::install("rustup")))?;
+    let stable = rustc_version("stable").ok_or_else(|| Recipe::boxed("cannot ask rustup for the stable toolchain", crate::fail::install("rustup")))?;
     say!("lyrn msrv: {}, stable {stable}", repo.root.display());
 
     let installed_before = toolchains();
@@ -296,7 +296,7 @@ fn measure(
     say!("  declared   {}", declared.map_or("nothing".to_string(), |v| v.to_string()));
     say!("  floor      {} - {}", floor.version, floor.because);
     if floor.version > stable {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("{manifest_name}: the floor {} is above stable {stable}", floor.version),
             "update the toolchain first: `rustup update stable`",
         ));

@@ -451,7 +451,7 @@ pub fn pick(args: BrandPickArgs) -> Result<bool, Box<dyn Error>> {
         None => Facts::read(Path::new("."))?
             .name
             .or_else(|| std::env::current_dir().ok()?.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .ok_or_else(|| Recipe::new("no product to pick for", "name the product: `lyrn brand pick <name>`"))?,
+            .ok_or_else(|| Recipe::boxed("no product to pick for", "name the product: `lyrn brand pick <name>`"))?,
     };
     let parse = |hex: &Option<String>| -> Result<Option<Rgb>, String> {
         hex.as_deref()
@@ -502,7 +502,7 @@ pub fn pick(args: BrandPickArgs) -> Result<bool, Box<dyn Error>> {
             say!("\npair {} → {}", from.hex(), to.hex());
             say(&pair_verdict(from, to, &name, &marks), "");
         }
-        (None, Some(_)) => return Err(Recipe::new("`--to` is the second colour of a pair", "give the first with `--colour`")),
+        (None, Some(_)) => return Err(Recipe::boxed("`--to` is the second colour of a pair", "give the first with `--colour`")),
         (None, None) => {}
     }
 

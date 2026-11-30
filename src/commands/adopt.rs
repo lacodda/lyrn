@@ -52,7 +52,7 @@ pub fn run(args: AdoptArgs) -> Result<(), Box<dyn Error>> {
         None => facts.form(&root)?,
     };
     if !form.adoptable() {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("a repository is not a `{form}`"),
             "a documentation site is added to one with `lyrn new <name> --form docs`",
         ));
@@ -61,7 +61,7 @@ pub fn run(args: AdoptArgs) -> Result<(), Box<dyn Error>> {
     let name = match args.name.clone().or_else(|| facts.name.clone()) {
         Some(name) => {
             naming::validate_name(&name).map_err(|reason| {
-                Recipe::new(
+                Recipe::boxed(
                     format!("the project is called `{name}`, which is not a project name: {reason}"),
                     "pass `--name`",
                 )

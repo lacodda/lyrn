@@ -58,13 +58,13 @@ pub fn build_context(wanted: &Wanted, native: &Native, origin: &Origin, interact
     let host = match (args.host, args.form.takes_a_host()) {
         (Some(name), true) => Some(host::find(name)?),
         (Some(name), false) => {
-            return Err(Recipe::new(
+            return Err(Recipe::boxed(
                 format!("the `{}` form is not generated against a host, so `--host {name}` means nothing", args.form),
                 "leave `--host` out",
             ));
         }
         (None, true) => {
-            return Err(Recipe::new(
+            return Err(Recipe::boxed(
                 "`--form plugin` needs the application the plugin extends",
                 format!("pass `--host {}` (see `lyrn forms`)", host::ALL.first().map(|h| h.name).unwrap_or("HOST")),
             ));
@@ -307,7 +307,7 @@ pub mod blocks {
             .filter(|f| f.path.file_name().is_some_and(|n| n == "components.json"))
             .min_by_key(|f| f.path.components().count())
             .ok_or_else(|| match form {
-                Form::Service => crate::fail::Recipe::new("the `service` form draws with dowel only with its `spa` add-on", "add `--with spa`"),
+                Form::Service => crate::fail::Recipe::boxed("the `service` form draws with dowel only with its `spa` add-on", "add `--with spa`"),
                 form => format!("the `{form}` form draws nothing of dowel's, so a block has nowhere to go").into(),
             })?;
         let frontend = config.path.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -403,7 +403,7 @@ pub fn generate_project(name: &str, template: &Template, project: &ProjectArgs, 
     let planned = match &template.kind {
         Kind::Lyrn(native) => {
             if !project.define.is_empty() {
-                return Err(Recipe::new(
+                return Err(Recipe::boxed(
                     "`--define` answers a cargo-generate template's placeholders; this is a lyrn template",
                     "drop `--define`: a lyrn template asks with its own flags, listed by `lyrn new --help`",
                 ));
@@ -629,7 +629,7 @@ fn refuse_what_cargo_generate_ignores(project: &ProjectArgs) -> Result<(), Box<d
     if named.is_empty() {
         return Ok(());
     }
-    Err(Recipe::new(
+    Err(Recipe::boxed(
         format!(
             "{} {} nothing to a cargo-generate template, which asks with its own placeholders",
             named.join(", "),
@@ -645,7 +645,7 @@ fn parse_defines(defines: &[String]) -> Result<Vec<(String, String)>, Box<dyn Er
         .iter()
         .map(|d| match d.split_once('=') {
             Some((key, value)) if !key.trim().is_empty() => Ok((key.trim().to_string(), value.to_string())),
-            _ => Err(Recipe::new(format!("`--define {d}` is not `key=value`"), "write it as `--define key=value`")),
+            _ => Err(Recipe::boxed(format!("`--define {d}` is not `key=value`"), "write it as `--define key=value`")),
         })
         .collect()
 }

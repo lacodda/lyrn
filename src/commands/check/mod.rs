@@ -192,13 +192,13 @@ pub fn run(args: CheckArgs) -> Result<bool, Box<dyn Error>> {
     let tag = args.release.as_deref().filter(|t| !t.is_empty());
     if let Some(tag) = tag {
         if args.all || args.paths.len() > 1 {
-            return Err(Recipe::new(
+            return Err(Recipe::boxed(
                 format!("`--release {tag}` names one repository's release"),
                 "leave the tag out to check the newest release of each",
             ));
         }
         if !tag.starts_with('v') {
-            return Err(Recipe::new(format!("`{tag}` is not a release tag"), "write it as vX.Y.Z"));
+            return Err(Recipe::boxed(format!("`{tag}` is not a release tag"), "write it as vX.Y.Z"));
         }
     }
     let released = args.release.is_some().then_some(Released { tag, install: args.install });

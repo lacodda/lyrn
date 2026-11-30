@@ -42,13 +42,13 @@ pub fn run(args: ChangelogArgs) -> Result<(), Box<dyn Error>> {
     let tag = format!("v{}", section.version);
     let shots = screens_of(&repo, &tag);
     if shots.is_empty() {
-        return Err(Recipe::new(
+        return Err(Recipe::boxed(
             format!("no screens for {tag}"),
             format!("keep them in docs/screens/{tag}/, as .png, .jpg, .webp or .gif"),
         ));
     }
     let github = Product::read(&repo).github.ok_or_else(|| {
-        Recipe::new(
+        Recipe::boxed(
             "the changelog is read away from the repository, so its images need an absolute address, and this repository names none on GitHub",
             "point the `origin` remote at the repository on GitHub, or name it in the manifest's repository field",
         )
