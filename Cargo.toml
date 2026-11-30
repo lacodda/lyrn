@@ -34,6 +34,10 @@ winresource = "0.1"
 
 [dependencies]
 clap = { version = "4.6.9", features = ["derive"] }
+# `lyrn completions <shell>`: the script that completes commands, flags and
+# their values, from the same definition `--help` is printed from. As kasl
+# and turnout do it.
+clap_complete = "4.6.11"
 dialoguer = "0.12.0"
 # `lyrn upgrade` merges three versions of a file - what the standard wrote,
 # what the repository has, what the standard writes now - and shows the

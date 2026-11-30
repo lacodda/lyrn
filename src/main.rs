@@ -105,6 +105,16 @@ fn main() -> ExitCode {
         cli::Command::Forms(args) => commands::forms::run(args),
         cli::Command::Add(args) => commands::add::run(args),
         cli::Command::Template(command) => commands::template::run(command),
+        cli::Command::Completions(args) => {
+            use clap::CommandFactory;
+            // Generated whole, then written: clap_complete panics on a failed
+            // write in words of its own, so `lyrn completions bash | head`
+            // would end in a panic rather than quietly.
+            let mut script = Vec::new();
+            clap_complete::generate(args.shell, &mut cli::Cli::command(), "lyrn", &mut script);
+            out::raw(&String::from_utf8_lossy(&script));
+            Ok(())
+        }
     };
 
     match result {

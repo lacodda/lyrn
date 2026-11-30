@@ -80,6 +80,15 @@ pub enum Command {
     /// Check a template, or write a built-in form out as one
     #[command(subcommand)]
     Template(TemplateCommand),
+    /// Print the script that completes lyrn's commands, flags and their values in a shell
+    Completions(CompletionsArgs),
+}
+
+#[derive(clap::Args)]
+pub struct CompletionsArgs {
+    /// The shell to complete in
+    #[arg(value_name = "SHELL")]
+    pub shell: clap_complete::Shell,
 }
 
 /// `--json`, for a command that prints data.

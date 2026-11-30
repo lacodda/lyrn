@@ -135,6 +135,7 @@ $ lyrn readme snap               # the README's marked transcripts, taken again 
 $ lyrn changelog --screens       # a version's images, into its section of the changelog
 $ lyrn forms                     # the forms, their add-ons, and your own templates
 $ lyrn template check [path]     # hold a template to what lyrn accepts
+$ lyrn completions <shell>       # the script that completes commands and flags in bash, zsh, fish, PowerShell
 ```
 
 | Option | What it does |
@@ -154,7 +155,10 @@ $ lyrn template check [path]     # hold a template to what lyrn accepts
 
 Without `--yes` and with a terminal attached, lyrn asks for what it is missing.
 Without a terminal — in CI, in a script — it takes the defaults and never
-blocks waiting for an answer.
+blocks waiting for an answer. `--quiet` keeps only the answer and what went
+wrong, `--json` gives the reading commands' answer as data, and an error says
+on the line under it what to do:
+[Output and errors](https://lyrn.lacodda.com/reference/output/).
 
 ## The accent
 
