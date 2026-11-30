@@ -188,7 +188,21 @@ impl Run {
 /// The words on one line typed partly in each layout: Latin and Cyrillic
 /// letters in one word, which reads as a word and is not one.
 fn mixed_words(line: &str) -> Vec<String> {
-    line.split(|c: char| !c.is_alphanumeric())
+    // The letter of a string's escape - `\n`, `\t`, `\u{...}` - is the
+    // escape's, not the word's: `"\nПоследний"` holds a line break and a
+    // Russian word, and read with the `n` it would be a word in two layouts
+    // nobody typed.
+    let mut text = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' && chars.peek().is_some_and(|n| n.is_ascii_alphabetic()) {
+            chars.next();
+            text.push(' ');
+            continue;
+        }
+        text.push(c);
+    }
+    text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| {
             word.chars().count() >= 2 && word.chars().any(|c| c.is_ascii_alphabetic()) && word.chars().any(|c| Script::of(c) == Some(Script::Cyrillic))
         })
@@ -609,6 +623,9 @@ mod tests {
         assert_eq!(mixed_words(r#"- Improved "export" сommand"#), ["сommand"]);
         assert!(mixed_words("API-ключ и IPv4-адрес").is_empty(), "two words joined by a hyphen are two words");
         assert!(mixed_words("`N` arrives as `т`").is_empty());
+        // kilna's demo texts: a line break, then a Russian word.
+        assert!(mixed_words(r#"text: "Готово.\nПоследний шаг\tДальше\r\u{2014}Ещё","#).is_empty());
+        assert_eq!(mixed_words(r#""\nсommand""#), ["сommand"], "a word in two layouts after an escape is still one");
     }
 
     #[test]
