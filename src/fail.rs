@@ -72,6 +72,16 @@ pub fn recipe_of(error: &(dyn Error + 'static)) -> Option<String> {
     None
 }
 
+/// An error as the run ends with it: what went wrong, and the recipe under
+/// it. For tests that hold a message and its recipe together.
+#[cfg(test)]
+pub fn said(error: &(dyn Error + 'static)) -> String {
+    match recipe_of(error) {
+        Some(recipe) => format!("{error}\n  → {recipe}"),
+        None => error.to_string(),
+    }
+}
+
 /// A path a command that reads a repository was given, and is not a
 /// directory.
 pub fn not_a_directory(path: &Path, command: &str) -> Box<dyn Error> {
@@ -105,10 +115,10 @@ pub fn could_not_start(program: impl AsRef<Path>, error: std::io::Error) -> Box<
 
 /// Where a program lyrn starts comes from.
 pub fn install(program: &str) -> String {
-    let name = Path::new(program)
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_else(|| program.to_string());
+    // Either separator, whatever the platform: a Windows path is read on
+    // Linux too, in what a repository's files say.
+    let file = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let name = file.split('.').next().unwrap_or(file).to_ascii_lowercase();
     match name.as_str() {
         "git" => "install Git: https://git-scm.com/downloads".to_string(),
         "gh" => "install the GitHub CLI from https://cli.github.com, then `gh auth login`".to_string(),

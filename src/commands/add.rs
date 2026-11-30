@@ -285,8 +285,8 @@ mod tests {
         assert!(!dir.path().join("src").exists(), "a refused add wrote files");
         let unknown = add(dir.path(), &places(), &registry(), &names(&["dialog"])).unwrap_err().to_string();
         assert!(unknown.contains("dowel-ui 1.0.0 has no `dialog`"), "{unknown}");
-        let spelt = add(dir.path(), &places(), &registry(), &names(&["block:login"])).unwrap_err().to_string();
-        assert!(spelt.contains("it is `login-screen`"), "{spelt}");
+        let spelt = crate::fail::said(add(dir.path(), &places(), &registry(), &names(&["block:login"])).unwrap_err().as_ref());
+        assert!(spelt.contains("ask for `login-screen`"), "{spelt}");
     }
 
     #[test]

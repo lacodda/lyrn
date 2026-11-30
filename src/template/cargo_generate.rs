@@ -695,7 +695,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "Cargo.toml", "{{ licence }}");
         write(dir.path(), CONFIG, "[placeholders.licence]\ntype = \"string\"\nprompt = \"Licence?\"\n");
-        let err = load(dir.path()).unwrap().plan("demo", &facts(), &quiet(&[])).unwrap_err().to_string();
+        let err = crate::fail::said(load(dir.path()).unwrap().plan("demo", &facts(), &quiet(&[])).unwrap_err().as_ref());
         assert!(err.contains("--define licence="), "{err}");
     }
 

@@ -568,7 +568,7 @@ mod tests {
         assert_eq!(pick(&one, None, "other").unwrap(), None);
 
         let two = [target("demo-svc-pi", "pi"), target("demo-svc-vps", "vps")];
-        let error = pick(&two, None, "demo-svc").unwrap_err().to_string();
+        let error = crate::fail::said(pick(&two, None, "demo-svc").unwrap_err().as_ref());
         assert!(
             error.contains("demo-svc-pi (on pi), demo-svc-vps (on vps)") && error.contains("--server"),
             "{error}"
