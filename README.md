@@ -45,7 +45,7 @@ Then `lyrn repo` puts it on GitHub, kept the way the project says.
 ```console
 $ cd demo-app && pnpm lint
 > eslint . && tsc --noEmit && pnpm registry && pnpm test
-registry: 1 copy matches dowel-ui 1.0.0
+registry: 1 copy matches dowel-ui 1.1.0
  Test Files  2 passed (2)
       Tests  3 passed (3)
 ```
@@ -76,7 +76,7 @@ lyrn doctor: ~/demo-app, a `spa` project on standard 2026.11.6
 - line       the line's registry was not read - rigger is not installed here
 
 14 passed, 2 not applicable
-stack: node 22 · pnpm 10.34.9 · actions on the standard · updated today
+stack: node 22 · pnpm 10.34.9 · actions on the standard · updated yesterday
 ```
 
 On an older repository the same command says what is off - a retired action,
