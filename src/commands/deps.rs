@@ -15,12 +15,13 @@ use std::path::PathBuf;
 use std::process::Command as Process;
 
 use regex::Regex;
+use serde::Serialize;
 use yaml_rust2::{Yaml, YamlLoader};
 
-use crate::cli::PathArgs;
+use crate::cli::ReportArgs;
 use crate::commands::doctor::stack::{Stack, Standard};
 use crate::commands::doctor::{Repo, is_test_material, stack_line};
-use crate::commands::standing::stack_text;
+use crate::commands::standing::StackFacts;
 use crate::registries::{self, breaking, version_cmp};
 
 /// A direct dependency, as the lockfile has it.
@@ -47,39 +48,87 @@ enum Registry {
     Npm,
 }
 
-pub fn run(args: PathArgs) -> Result<(), Box<dyn Error>> {
+/// The stack's toolchain and the standard it is read against, as data.
+#[derive(Serialize)]
+struct Toolchain<'a> {
+    edition: Option<&'a str>,
+    msrv: Option<&'a str>,
+    toolchain: Option<&'a str>,
+    node: Option<u32>,
+    pnpm: Option<&'a str>,
+    actions_behind: Option<&'a [String]>,
+    standard: StandardFacts<'a>,
+}
+
+#[derive(Serialize)]
+struct StandardFacts<'a> {
+    edition: &'a str,
+    node: u32,
+    pnpm: &'a str,
+}
+
+/// A dependency with a newer version out.
+#[derive(Serialize)]
+struct Behind {
+    name: String,
+    current: String,
+    newest: String,
+    /// Whether the newest is across a breaking version.
+    breaking: bool,
+}
+
+/// A dependency whose registry could not be asked.
+#[derive(Serialize)]
+struct Unknown {
+    name: String,
+    current: String,
+    error: String,
+}
+
+#[derive(Serialize)]
+struct GroupReport {
+    manifest: String,
+    registry: &'static str,
+    behind: Vec<Behind>,
+    unknown: Vec<Unknown>,
+    up_to_date: usize,
+    #[serde(skip)]
+    name_width: usize,
+    #[serde(skip)]
+    version_width: usize,
+}
+
+#[derive(Serialize)]
+struct Summary {
+    behind: usize,
+    breaking: usize,
+    unknown: usize,
+}
+
+#[derive(Serialize)]
+struct Report<'a> {
+    path: String,
+    stack: Option<&'a StackFacts>,
+    toolchain: Toolchain<'a>,
+    rust: Option<&'a Rustup>,
+    groups: &'a [GroupReport],
+    summary: Summary,
+}
+
+pub fn run(args: ReportArgs) -> Result<(), Box<dyn Error>> {
     let path = args.path.unwrap_or_else(|| PathBuf::from("."));
     if !path.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn deps` reads a repository", path.display()).into());
+        return Err(crate::fail::not_a_directory(&path, "deps"));
     }
     let repo = Repo::read(&path);
     let now = jiff::Timestamp::now();
     let stack = Stack::read(&repo, now);
     let standard = Standard::read();
-    println!("lyrn deps: {}\n", repo.root.display());
-
-    if let Some(updated) = &stack.updated {
-        let (text, due) = stack_text(updated, now.to_zoned_datetime(jiff::tz::TimeZone::UTC).date());
-        println!("stack     {text}");
-        if due {
-            println!("          the next stage starts with one `chore(deps)` commit: majors too, the code fixed in it");
-        }
-        if let Some(tag) = &updated.skipped_by {
-            println!("          {tag} began on a stack a week old or more and shipped without updating it");
-        }
-    }
-    if let Some(line) = stack_line(&stack, &standard) {
-        // The update has a line of its own above.
-        let cells: Vec<&str> = line.split(" · ").filter(|c| !c.starts_with("updated")).collect();
-        if !cells.is_empty() {
-            println!("on        {}", cells.join(" · "));
-        }
-    }
-    if repo.has_file("Cargo.toml")
-        && let Some(line) = rustup_check()
-    {
-        println!("rust      {line}");
-    }
+    let facts = stack
+        .updated
+        .as_ref()
+        .map(|updated| StackFacts::read(updated, now.to_zoned_datetime(jiff::tz::TimeZone::UTC).date()));
+    let rust = if repo.has_file("Cargo.toml") { rustup_check() } else { None };
 
     let groups: Vec<Group> = cargo_groups(&repo)
         .into_iter()
@@ -87,10 +136,105 @@ pub fn run(args: PathArgs) -> Result<(), Box<dyn Error>> {
         .chain(template_groups(&repo))
         .filter(|g| !g.locked.is_empty())
         .collect();
-    if groups.is_empty() {
-        println!("\nNo lockfile to read dependencies from.");
+    let reports = ask_about(&groups);
+    let summary = Summary {
+        behind: reports.iter().map(|g| g.behind.len()).sum(),
+        breaking: reports.iter().flat_map(|g| &g.behind).filter(|b| b.breaking).count(),
+        unknown: reports.iter().map(|g| g.unknown.len()).sum(),
+    };
+
+    if args.format.json {
+        let report = Report {
+            path: repo.root.display().to_string(),
+            stack: facts.as_ref(),
+            toolchain: Toolchain {
+                edition: stack.edition.as_deref(),
+                msrv: stack.msrv.as_deref(),
+                toolchain: stack.toolchain.as_deref(),
+                node: stack.node,
+                pnpm: stack.pnpm.as_deref(),
+                actions_behind: stack.actions_behind.as_deref(),
+                standard: StandardFacts {
+                    edition: &standard.edition,
+                    node: standard.node,
+                    pnpm: &standard.pnpm,
+                },
+            },
+            rust: rust.as_ref(),
+            groups: &reports,
+            summary,
+        };
+        return crate::out::json(&report);
+    }
+
+    say!("lyrn deps: {}\n", repo.root.display());
+    if let Some(facts) = &facts {
+        say!("stack     {}", facts.text());
+        if facts.due {
+            say!("          the next stage starts with one `chore(deps)` commit: majors too, the code fixed in it");
+        }
+        if let Some(tag) = &facts.skipped_by {
+            say!("          {tag} began on a stack a week old or more and shipped without updating it");
+        }
+    }
+    if let Some(line) = stack_line(&stack, &standard) {
+        // The update has a line of its own above.
+        let cells: Vec<&str> = line.split(" · ").filter(|c| !c.starts_with("updated")).collect();
+        if !cells.is_empty() {
+            say!("on        {}", cells.join(" · "));
+        }
+    }
+    if let Some(rust) = &rust {
+        say!("rust      {}", rust.text());
+    }
+    if reports.is_empty() {
+        say!("\nNo lockfile to read dependencies from.");
         return Ok(());
     }
+    for group in &reports {
+        say!("\n{} - {}", group.manifest, group.registry);
+        // Behind and unknown rows interleave by name, as the lockfile lists
+        // them.
+        let mut rows: Vec<(&str, &str, String)> = Vec::new();
+        for behind in &group.behind {
+            let note = if behind.breaking { "  a breaking version" } else { "" };
+            rows.push((behind.name.as_str(), behind.current.as_str(), format!("→ {}{note}", behind.newest)));
+        }
+        for unknown in &group.unknown {
+            rows.push((
+                unknown.name.as_str(),
+                unknown.current.as_str(),
+                format!("? could not ask {} - {}", group.registry, unknown.error),
+            ));
+        }
+        rows.sort_by(|a, b| a.0.cmp(b.0));
+        let (width, version_width) = (group.name_width, group.version_width);
+        for (name, current, what) in rows {
+            say!("  {name:<width$}{current:<version_width$}{what}");
+        }
+        if group.up_to_date > 0 {
+            say!("  ({} up to date)", group.up_to_date);
+        }
+    }
+    say!();
+    let mut line = match summary.behind {
+        0 => "Every dependency is on its newest version".to_string(),
+        1 => "1 dependency behind".to_string(),
+        n => format!("{n} dependencies behind"),
+    };
+    if summary.breaking > 0 {
+        line.push_str(&format!(", {} of them across a breaking version", summary.breaking));
+    }
+    if summary.unknown > 0 {
+        line.push_str(&format!("; {} could not be asked about", summary.unknown));
+    }
+    say!("{line}.");
+    Ok(())
+}
+
+/// Asks the registries about every dependency of every group, and sorts each
+/// into behind, unknown or up to date.
+fn ask_about(groups: &[Group]) -> Vec<GroupReport> {
     // Every name once, asked side by side: the registries have nothing to
     // wait for between questions.
     let mut names: Vec<(Registry, String)> = groups.iter().flat_map(|g| g.locked.iter().map(|l| (g.registry, l.name.clone()))).collect();
@@ -121,56 +265,41 @@ pub fn run(args: PathArgs) -> Result<(), Box<dyn Error>> {
     });
     let lookup = |registry: Registry, name: &str| newest.iter().find(|((r, n), _)| *r == registry && n == name).map(|(_, a)| a);
 
-    let (mut behind, mut majors, mut unknown) = (0, 0, 0);
-    for group in &groups {
+    let mut reports = Vec::new();
+    for group in groups {
         let registry = match group.registry {
             Registry::Crates => "crates.io",
             Registry::Npm => "npm",
         };
-        println!("\n{} - {registry}", group.manifest);
-        let mut current = 0;
-        let width = group.locked.iter().map(|l| l.name.len()).max().unwrap_or(4) + 2;
-        let version_width = group.locked.iter().map(|l| l.version.len()).max().unwrap_or(5) + 2;
+        let mut report = GroupReport {
+            manifest: group.manifest.clone(),
+            registry,
+            behind: Vec::new(),
+            unknown: Vec::new(),
+            up_to_date: 0,
+            name_width: group.locked.iter().map(|l| l.name.len()).max().unwrap_or(4) + 2,
+            version_width: group.locked.iter().map(|l| l.version.len()).max().unwrap_or(5) + 2,
+        };
         for locked in &group.locked {
             match lookup(group.registry, &locked.name) {
-                Some(Ok(Some(newest))) if behind_by(&locked.version, newest) => {
-                    behind += 1;
-                    let major = breaking(&locked.version, newest);
-                    if major {
-                        majors += 1;
-                    }
-                    let note = if major { "  a breaking version" } else { "" };
-                    println!("  {:<width$}{:<version_width$}→ {newest}{note}", locked.name, locked.version);
-                }
-                Some(Ok(_)) => current += 1,
-                Some(Err(reason)) => {
-                    unknown += 1;
-                    println!(
-                        "  {:<width$}{:<version_width$}? could not ask {registry} - {reason}",
-                        locked.name, locked.version
-                    );
-                }
+                Some(Ok(Some(newest))) if behind_by(&locked.version, newest) => report.behind.push(Behind {
+                    name: locked.name.clone(),
+                    current: locked.version.clone(),
+                    newest: newest.clone(),
+                    breaking: breaking(&locked.version, newest),
+                }),
+                Some(Ok(_)) => report.up_to_date += 1,
+                Some(Err(reason)) => report.unknown.push(Unknown {
+                    name: locked.name.clone(),
+                    current: locked.version.clone(),
+                    error: reason.clone(),
+                }),
                 None => {}
             }
         }
-        if current > 0 {
-            println!("  ({current} up to date)");
-        }
+        reports.push(report);
     }
-    println!();
-    let mut summary = match behind {
-        0 => "Every dependency is on its newest version".to_string(),
-        1 => "1 dependency behind".to_string(),
-        n => format!("{n} dependencies behind"),
-    };
-    if majors > 0 {
-        summary.push_str(&format!(", {majors} of them across a breaking version"));
-    }
-    if unknown > 0 {
-        summary.push_str(&format!("; {unknown} could not be asked about"));
-    }
-    println!("{summary}.");
-    Ok(())
+    reports
 }
 
 /// Whether a version is behind the newest. A pin of fewer than three numbers
@@ -184,24 +313,52 @@ fn behind_by(version: &str, newest: &str) -> bool {
     }
 }
 
-/// What `rustup check` says about the stable toolchain, when rustup is here.
-fn rustup_check() -> Option<String> {
+/// What `rustup check` says about the stable toolchain.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+struct Rustup {
+    /// The stable toolchain installed here.
+    installed: String,
+    /// The newest stable there is.
+    newest: String,
+    up_to_date: bool,
+}
+
+impl Rustup {
+    fn text(&self) -> String {
+        if self.up_to_date {
+            format!("stable {}, the newest", self.installed)
+        } else {
+            format!("stable {} here, {} is out - `rustup update stable`", self.installed, self.newest)
+        }
+    }
+}
+
+/// What `rustup check` says, when rustup is here.
+fn rustup_check() -> Option<Rustup> {
     let out = Process::new("rustup").arg("check").output().ok()?;
     parse_rustup_check(&String::from_utf8_lossy(&out.stdout))
 }
 
 /// `stable-<host> - up to date: 1.99.1 (…)`, or `- update available: 1.98.0
 /// (…) -> 1.99.1 (…)`; rustup has written both with and without capitals.
-fn parse_rustup_check(text: &str) -> Option<String> {
+fn parse_rustup_check(text: &str) -> Option<Rustup> {
     let line = text.lines().find(|l| l.starts_with("stable-"))?;
     let (_, state) = line.split_once(" - ")?;
     let (status, versions) = state.split_once(':')?;
     let version = |s: &str| s.split_whitespace().next().unwrap_or_default().to_string();
     if status.trim().eq_ignore_ascii_case("update available") {
         let (from, to) = versions.split_once("->")?;
-        Some(format!("stable {} here, {} is out - `rustup update stable`", version(from), version(to)))
+        Some(Rustup {
+            installed: version(from),
+            newest: version(to),
+            up_to_date: false,
+        })
     } else {
-        Some(format!("stable {}, the newest", version(versions)))
+        Some(Rustup {
+            installed: version(versions),
+            newest: version(versions),
+            up_to_date: true,
+        })
     }
 }
 
@@ -431,11 +588,11 @@ mod tests {
         let current = "stable-x86_64-pc-windows-msvc - up to date: 1.99.1 (58cf8f9c3 2026-10-13)
 rustup - up to date : 1.29.1
 ";
-        assert_eq!(parse_rustup_check(current).as_deref(), Some("stable 1.99.1, the newest"));
+        assert_eq!(parse_rustup_check(current).map(|r| r.text()).as_deref(), Some("stable 1.99.1, the newest"));
         let behind = "stable-x86_64-unknown-linux-gnu - Update available : 1.98.0 (aaa 2026-09-01) -> 1.99.1 (bbb 2026-10-13)
 ";
         assert_eq!(
-            parse_rustup_check(behind).as_deref(),
+            parse_rustup_check(behind).map(|r| r.text()).as_deref(),
             Some("stable 1.98.0 here, 1.99.1 is out - `rustup update stable`")
         );
     }

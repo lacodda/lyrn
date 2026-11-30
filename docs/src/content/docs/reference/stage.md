@@ -65,3 +65,58 @@ and says where the line went:
 
 Without rigger, or for a repository its record does not know, nothing is
 recorded and the report says so.
+
+## As JSON
+
+```console
+$ lyrn stage --json
+```
+
+One JSON document and nothing else on stdout, from the same findings as the
+report. The line in rigger's record is still written: that is what the command
+is for, and `record` says what came of it.
+
+```json
+{
+  "path": "~/word-count",
+  "name": "word-count",
+  "stage": {
+    "project": "word-count",
+    "version": "v0.2.0",
+    "title": "Counting by lines",
+    "tasks": [{ "id": 41, "title": "`word-count --lines`" }]
+  },
+  "release": {
+    "tag": "v0.1.0",
+    "day": "2026-10-19",
+    "commit": "25bd80d…",
+    "since": [],
+    "ci": { "commit": "25bd80d…", "verdict": "green", "jobs": [] }
+  },
+  "branch": { "name": "main", "upstream": "origin/main", "ahead": 0, "behind": 0 },
+  "tree": { "changed": 0, "untracked": 0 },
+  "stack": { "updated": "2026-10-19", "days_ago": 0, "due": false, "due_on": "2026-10-26", "skipped_by": null },
+  "doctor": { "failed": [], "to_look_at": ["mark"], "passed": 12, "not_applicable": 0 },
+  "check": { "failed": [], "to_look_at": [], "passed": 7, "not_applicable": 0 },
+  "in_the_way": [{ "code": "stack_due", "text": "the stack is due: …" }],
+  "record": {
+    "state": "noted",
+    "project": "word-count",
+    "line": "Stage v0.2.0 began at 25bd80d; …",
+    "diary": { "state": "sitting", "since": "2026-10-20T09:14:00Z" }
+  }
+}
+```
+
+- **stage** is `null` when rigger's record has no stage for the project, and
+  `{ "error": "…" }` when rigger could not be read. **release** is `null`
+  before the first version tag, and its **ci** is `null` off GitHub.
+- **in_the_way** lists what stands in the way of the first commit, each with a
+  `code` to match on - `stage_behind_git`, `no_stage`, `release_ci_not_green`,
+  `tree_not_clean`, `unpushed_commits`, `behind_upstream`, `stack_due`,
+  `shopfront_disagrees` - and the sentence the report says. Empty means
+  nothing does.
+- **record** has a `state` of `noted`, `unknown_repository`, `not_read` or
+  `failed`; the last two carry an `error`. When it is `noted`, the `diary`'s
+  state is `sitting` (with `since`), `no_sitting`, `apart` or `not_read`, the
+  same four answers as the table above.

@@ -656,6 +656,65 @@ is started on it. The list reads the repositories from
 one's `lyrn.toml` - the form it was made or adopted as - rather than guessing
 from its files; a documentation site counts where `docs/astro.config.mjs` is.
 
+## As JSON
+
+```console
+$ lyrn forms --json
+$ lyrn forms --consumers --json
+```
+
+One JSON document and nothing else on stdout, made from the same data the
+listing is written from, so a form in one is in the other.
+
+```json
+{
+  "forms": [
+    {
+      "name": "spa",
+      "summary": "Single-page app: Vite, React, TypeScript, Tailwind, dowel",
+      "addons": [{ "name": "router", "summary": "Screens at addresses: …" }],
+      "blocks": { "prefix": "block:", "names": ["login", "settings"], "addon": null },
+      "hosts": []
+    }
+  ],
+  "templates": {
+    "dir": "~/.lyrn/templates",
+    "items": [
+      {
+        "name": "cli",
+        "kind": "lyrn",
+        "form": "cli",
+        "replaces_builtin": true,
+        "description": "…",
+        "error": null
+      }
+    ]
+  }
+}
+```
+
+- **addons** are what `--with` takes for the form, and **hosts** what `--host`
+  takes - empty for a form that takes none. **blocks** is `null` for a form
+  that does not draw with dowel; `addon` names the add-on that brings dowel
+  where the form has it only with one.
+- **templates** is `null` without a folder of your own templates. A `kind` is
+  `lyrn`, `cargo_generate` or `unusable`, and an unusable one says why in
+  `error`.
+
+With `--consumers` the document is the report as data:
+
+```json
+{
+  "repositories": 18,
+  "forms": [{ "form": "cli", "products": ["kasl", "lyrn"] }],
+  "unheld": ["dowel"],
+  "unreadable": [{ "name": "odd", "reason": "its lyrn.toml names no form" }],
+  "unmade": ["spa", "mono"]
+}
+```
+
+A form nothing was made from has an empty `products`, and is in `unmade`.
+
 ## The release contour
 
 Every form that starts a repository writes the same contour around its code,

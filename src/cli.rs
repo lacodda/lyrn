@@ -55,13 +55,13 @@ pub enum Command {
     /// Run here the CI a push of this commit would start, before pushing it
     Ci(CiArgs),
     /// Start a stage: what it is, what stands in its way, and a line in rigger's record
-    Stage(PathArgs),
+    Stage(ReportArgs),
     /// Where the repository stands: the branch, the release, its CI, the stack, the stage
-    Status(PathArgs),
+    Status(ReportArgs),
     /// Where the version is written, and where it went: tags and registries
-    Versions(PathArgs),
+    Versions(ReportArgs),
     /// When the stack was last brought up to date, and which dependencies are behind
-    Deps(PathArgs),
+    Deps(ReportArgs),
     /// Measure the oldest Rust the code builds on, and write it as rust-version
     Msrv(PathArgs),
     /// Write a decision down: the next number in the log, listed in its index
@@ -80,6 +80,19 @@ pub enum Command {
     /// Check a template, or write a built-in form out as one
     #[command(subcommand)]
     Template(TemplateCommand),
+}
+
+/// `--json`, for a command that prints data.
+///
+/// Flattened into each reading command rather than declared once for all, so
+/// the flag is only where it does something: a command with nothing to print
+/// as data refuses `--json` as an unknown argument, instead of answering a
+/// script with text it cannot parse. The same rule as kasl's.
+#[derive(clap::Args, Clone, Copy, Default)]
+pub struct Format {
+    /// Print one JSON document instead of the report
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Subcommand)]
@@ -177,6 +190,9 @@ pub struct FormsArgs {
     /// Say which product of the line each form made, from rigger's record, and which forms made none
     #[arg(long)]
     pub consumers: bool,
+
+    #[command(flatten)]
+    pub format: Format,
 }
 
 #[derive(clap::Args)]
@@ -453,6 +469,17 @@ pub struct CiArgs {
 pub struct PathArgs {
     /// The repository; defaults to the one the current directory is in
     pub path: Option<PathBuf>,
+}
+
+/// A command that reads one repository and says what it found: as a report,
+/// or as data.
+#[derive(clap::Args)]
+pub struct ReportArgs {
+    /// The repository; defaults to the one the current directory is in
+    pub path: Option<PathBuf>,
+
+    #[command(flatten)]
+    pub format: Format,
 }
 
 #[derive(clap::Args)]

@@ -42,3 +42,46 @@ stands.
 
 `lyrn versions` says; it holds nothing to a rule and exits with 0. The gate is
 `lyrn check`.
+
+## As JSON
+
+```console
+$ lyrn versions --json
+```
+
+One JSON document and nothing else on stdout, made from the same rows the
+screen is. Keys are snake_case, and `null` stands for what is not there.
+
+```json
+{
+  "path": "~/lyrn",
+  "name": "lyrn",
+  "version": "2.12.0",
+  "written": [
+    { "version": "2.12.0", "place": "Cargo.toml" },
+    { "version": "v2.12.0", "place": "npm/package.json (lyrn.binary)" }
+  ],
+  "released": [
+    {
+      "source": "tag",
+      "name": null,
+      "version": "v2.12.0",
+      "day": "2026-10-13",
+      "commit": "4f5027b…",
+      "commits_since": 1
+    },
+    { "source": "crates", "name": "lyrn", "version": "2.12.0" },
+    { "source": "npm", "name": "lyrn", "version": null, "error": "…" }
+  ],
+  "distinct": ["2.12.0"],
+  "files_agree": true
+}
+```
+
+- **written** is every file that writes the version, in the screen's order.
+- **released** is every place the release went. `source` is `tag`, `github`,
+  `crates` or `npm`. A `version` of `null` is a place with nothing there yet,
+  or one that could not be asked - and then `error` says why, in that row alone.
+- **distinct** is the versions the files write, without a leading `v`, each
+  once; **files_agree** is whether there is just one, and `null` when no file
+  writes a version.

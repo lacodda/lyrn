@@ -290,3 +290,144 @@ fn deps_puts_what_a_build_uses_beside_the_newest() {
     assert!(!report.contains("a breaking version"), "{report}");
     assert!(report.contains("1 dependency behind."), "{report}");
 }
+
+/// What `--json` printed: the whole of stdout must be one document, so
+/// parsing all of it is the check that nothing else was said there.
+fn document(mut cmd: assert_cmd::Command) -> serde_json::Value {
+    cmd.arg("--json");
+    let out = run(cmd);
+    serde_json::from_str(&out).unwrap_or_else(|e| panic!("stdout is not one JSON document ({e}):\n{out}"))
+}
+
+#[test]
+fn status_json_holds_the_facts_the_report_says() {
+    let repo = repository("2026-10-01T10:00:00+00:00");
+    write(repo.path(), "notes.md", "draft\n");
+    git(repo.path(), &["add", "notes.md"], None);
+    git(repo.path(), &["commit", "--quiet", "--no-verify", "-m", "feat: count lines"], None);
+    write(repo.path(), "scratch.txt", "x\n");
+    let record = Record::new(repo.path());
+
+    let mut cmd = lyrn(Some(&record), NOWHERE);
+    cmd.arg("status").arg(repo.path());
+    let status = document(cmd);
+    assert_eq!(status["name"], "demo");
+    assert_eq!(status["version"], "1.2.0");
+    assert_eq!(status["branch"]["name"], "main");
+    assert!(status["branch"]["upstream"].is_null());
+    assert_eq!(status["branch"]["ahead"], 0);
+    assert_eq!(status["tree"]["untracked"], 1);
+    assert_eq!(status["tree"]["changed"], 0);
+    assert_eq!(status["release"]["tag"], "v1.2.0");
+    assert_eq!(status["release"]["since"], serde_json::json!(["feat: count lines"]));
+    assert!(status["ci"].is_null(), "nothing was pushed, so nothing was asked");
+    assert_eq!(status["stage"]["version"], "v1.3.0");
+    assert_eq!(status["stage"]["tasks"][0]["id"], 7);
+    assert_eq!(status["stage"]["tasks"][0]["title"], "Lines too");
+    assert!(record.notes().is_empty(), "status wrote to the record");
+
+    // Where the record cannot be read, the stage says so in its place.
+    let mut cmd = lyrn(None, NOWHERE);
+    cmd.arg("status").arg(repo.path());
+    let status = document(cmd);
+    assert!(status["stage"]["error"].as_str().unwrap().contains("rigger is not installed here"), "{status}");
+}
+
+#[test]
+fn a_status_outside_a_repository_ends_with_an_error_and_a_recipe() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cmd = lyrn(None, NOWHERE);
+    cmd.arg("status").arg(dir.path()).arg("--json");
+    let out = cmd.output().unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty(), "a failed run leaves no half document on stdout");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("error: "), "{stderr}");
+    assert!(stderr.contains("  → run `lyrn status`"), "{stderr}");
+}
+
+#[test]
+fn versions_json_agrees_with_the_report() {
+    let repo = repository("2026-10-01T10:00:00+00:00");
+    let registries = server(registry);
+
+    let mut cmd = lyrn(None, &registries);
+    cmd.arg("versions").arg(repo.path());
+    let report = run(cmd);
+    let mut cmd = lyrn(None, &registries);
+    cmd.arg("versions").arg(repo.path());
+    let versions = document(cmd);
+
+    assert_eq!(versions["files_agree"], true);
+    assert_eq!(versions["distinct"], serde_json::json!(["1.2.0"]));
+    let written = versions["written"].as_array().unwrap();
+    assert!(written.iter().any(|w| w["version"] == "1.2.0" && w["place"] == "Cargo.toml"), "{versions}");
+    // One truth: every row the JSON holds is a line of the report.
+    let squeezed = |text: &str| text.split_whitespace().collect::<String>();
+    for row in written {
+        let line = squeezed(&format!("{} {}", row["version"].as_str().unwrap(), row["place"].as_str().unwrap()));
+        assert!(report.lines().any(|l| squeezed(l) == line), "no `{line}` in:\n{report}");
+    }
+    let released = versions["released"].as_array().unwrap();
+    let place = |source: &str| {
+        released
+            .iter()
+            .find(|r| r["source"] == source)
+            .unwrap_or_else(|| panic!("no {source} in {versions}"))
+    };
+    assert_eq!(place("tag")["version"], "v1.2.0");
+    assert_eq!(place("tag")["commits_since"], 0);
+    assert_eq!(place("crates")["version"], "1.2.0");
+    assert_eq!(place("npm")["name"], "demo-cli");
+    assert_eq!(place("npm")["version"], "1.1.0");
+    assert!(report.contains("  1.1.0   npm: demo-cli"), "{report}");
+
+    // A registry that cannot be asked is an error in its row, not a failed run.
+    let mut cmd = lyrn(None, NOWHERE);
+    cmd.arg("versions").arg(repo.path());
+    let versions = document(cmd);
+    let npm = versions["released"].as_array().unwrap().iter().find(|r| r["source"] == "npm").unwrap().clone();
+    assert!(npm["version"].is_null());
+    assert!(npm["error"].is_string(), "{npm}");
+}
+
+#[test]
+fn deps_json_lists_what_is_behind() {
+    let repo = repository("2026-10-01T10:00:00+00:00");
+    let mut cmd = lyrn(None, &server(registry));
+    cmd.arg("deps").arg(repo.path());
+    let deps = document(cmd);
+    let group = deps["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["manifest"] == "Cargo.toml")
+        .expect("Cargo.toml is a group");
+    assert_eq!(group["registry"], "crates.io");
+    assert_eq!(group["behind"][0]["name"], "serde");
+    assert_eq!(group["behind"][0]["current"], "1.0.200");
+    assert_eq!(group["behind"][0]["newest"], "1.0.228");
+    assert_eq!(group["behind"][0]["breaking"], false);
+    assert_eq!(deps["summary"]["behind"], 1);
+    assert_eq!(deps["summary"]["breaking"], 0);
+    assert_eq!(deps["summary"]["unknown"], 0);
+    assert!(deps["stack"]["updated"].is_string());
+}
+
+#[test]
+fn stage_json_says_what_stands_in_the_way_and_still_writes_the_record() {
+    let repo = repository("2020-01-01T10:00:00+00:00");
+    let record = Record::new(repo.path());
+    let mut cmd = lyrn(Some(&record), NOWHERE);
+    cmd.arg("stage").arg(repo.path());
+    let stage = document(cmd);
+    assert_eq!(stage["stage"]["version"], "v1.3.0");
+    assert_eq!(stage["release"]["tag"], "v1.2.0");
+    assert_eq!(stage["stack"]["due"], true);
+    let codes: Vec<&str> = stage["in_the_way"].as_array().unwrap().iter().map(|i| i["code"].as_str().unwrap()).collect();
+    assert!(codes.contains(&"stack_due"), "{codes:?}");
+    assert_eq!(stage["record"]["state"], "noted");
+    assert_eq!(stage["record"]["project"], "demo");
+    assert!(stage["doctor"]["passed"].is_number(), "{stage}");
+    assert!(record.notes().contains("Stage v1.3.0 began at"), "the line is written under --json too");
+}

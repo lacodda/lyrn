@@ -56,3 +56,54 @@ Cargo for the newest compatible version, so only a breaking one leaves it
 behind.
 
 `lyrn deps` says; it updates nothing and exits with 0.
+
+## As JSON
+
+```console
+$ lyrn deps --json
+```
+
+One JSON document and nothing else on stdout, from the same findings the
+report is written from. Only what is behind is listed; what is current is
+counted.
+
+```json
+{
+  "path": "~/lyrn",
+  "stack": {
+    "updated": "2026-10-13",
+    "days_ago": 6,
+    "due": false,
+    "due_on": "2026-10-20",
+    "skipped_by": null
+  },
+  "toolchain": {
+    "edition": "2024",
+    "msrv": "1.88",
+    "toolchain": null,
+    "node": 22,
+    "pnpm": "10.34.9",
+    "actions_behind": [],
+    "standard": { "edition": "2024", "node": 22, "pnpm": "10.34.9" }
+  },
+  "rust": { "installed": "1.99.1", "newest": "1.99.1", "up_to_date": true },
+  "groups": [
+    {
+      "manifest": "docs/package.json",
+      "registry": "npm",
+      "behind": [{ "name": "astro", "current": "7.3.8", "newest": "7.4.0", "breaking": false }],
+      "unknown": [],
+      "up_to_date": 2
+    }
+  ],
+  "summary": { "behind": 1, "breaking": 0, "unknown": 0 }
+}
+```
+
+- **stack** is `null` outside git; **rust** is `null` without a Cargo.toml or
+  without rustup.
+- **groups** has a package for each lockfile entry or template that pins
+  dependencies. `breaking` marks a newest version across a breaking step, the
+  one whose code has to change in the same commit. A dependency whose registry
+  could not be asked is in `unknown` with the reason as `error`; it does not
+  fail the run.

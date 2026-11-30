@@ -303,3 +303,38 @@ fn a_service_describes_its_stand_as_its_compose_file_runs_it() {
         }
     }
 }
+
+#[test]
+fn forms_json_lists_every_form_the_text_lists() {
+    let text = common::lyrn().arg("forms").output().unwrap();
+    let text = String::from_utf8(text.stdout).unwrap();
+    let out = common::lyrn().args(["forms", "--json"]).output().unwrap();
+    assert!(out.status.success());
+    // The whole of stdout is the document: nothing else was said there.
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is one JSON document");
+
+    let forms = json["forms"].as_array().unwrap();
+    let names: Vec<&str> = forms.iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(names, common::FORMS, "the document lists the forms in the order the text does");
+    for form in forms {
+        let name = form["name"].as_str().unwrap();
+        let summary = form["summary"].as_str().unwrap();
+        assert!(
+            text.lines().any(|l| l.starts_with(name) && l.ends_with(summary)),
+            "`{name}` is not listed so in:\n{text}"
+        );
+        for addon in form["addons"].as_array().unwrap() {
+            let line = format!("--with {}", addon["name"].as_str().unwrap());
+            assert!(text.contains(&line), "no `{line}` in:\n{text}");
+        }
+        for host in form["hosts"].as_array().unwrap() {
+            let line = format!("--host {}", host["name"].as_str().unwrap());
+            assert!(text.contains(&line), "no `{line}` in:\n{text}");
+        }
+    }
+    let plugin = forms.iter().find(|f| f["name"] == "plugin").unwrap();
+    assert!(!plugin["hosts"].as_array().unwrap().is_empty(), "a plugin takes a host");
+    let spa = forms.iter().find(|f| f["name"] == "spa").unwrap();
+    assert_eq!(spa["blocks"]["prefix"], "block:");
+    assert!(spa["blocks"]["names"].as_array().is_some_and(|n| !n.is_empty()));
+}
