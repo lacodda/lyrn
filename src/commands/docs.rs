@@ -36,7 +36,7 @@ pub fn run(command: DocsCommand) -> Result<bool, Box<dyn Error>> {
 fn repo_at(path: Option<PathBuf>) -> Result<Repo, Box<dyn Error>> {
     let path = path.unwrap_or_else(|| PathBuf::from("."));
     if !path.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn docs` works in a repository", path.display()).into());
+        return Err(crate::fail::not_a_directory(&path, "docs"));
     }
     // What git tracks says where the repository's top is, and the pages are read
     // as they stand: `docs ref` then `docs check`, with nothing committed between,
@@ -45,7 +45,7 @@ fn repo_at(path: Option<PathBuf>) -> Result<Repo, Box<dyn Error>> {
 }
 
 fn site_of(repo: &Repo) -> Result<Site, Box<dyn Error>> {
-    Site::read(repo).ok_or_else(|| "this repository has no documentation site - `lyrn new <name> --form docs` adds one".into())
+    Site::read(repo).ok_or_else(|| crate::fail::Recipe::new("this repository has no documentation site", "`lyrn new <name> --form docs` adds one"))
 }
 
 fn content_dir(site: &Site) -> String {
@@ -57,13 +57,16 @@ fn content_dir(site: &Site) -> String {
 fn write_page(root: &Path, path: &str, text: &str) -> Result<(), Box<dyn Error>> {
     let file = root.join(path);
     if file.exists() {
-        return Err(format!("{path} is already there").into());
+        return Err(crate::fail::Recipe::new(
+            format!("{path} is already there"),
+            "edit the page that is there, or move it aside to have it written again",
+        ));
     }
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(&file, text).map_err(|e| format!("{path}: {e}"))?;
-    println!("Wrote {path}.");
+    say!("Wrote {path}.");
     Ok(())
 }
 
@@ -84,6 +87,7 @@ fn reference(command: Option<&str>, path: Option<PathBuf>) -> Result<(), Box<dyn
     for (manifest, bin) in programs {
         let program = binary(&repo, manifest, bin).map_err(|reason| format!("`{bin} --help` could not be read: {reason}"))?;
         let mut help = Help::new(&program);
+        let globals = program_flags(&help);
         for name in help.names(&[]) {
             let wanted = command.is_none_or(|c| c == name);
             known.push(name.clone());
@@ -94,22 +98,26 @@ fn reference(command: Option<&str>, path: Option<PathBuf>) -> Result<(), Box<dyn
             if command.is_none() && (repo.root.join(&file).exists() || repo.root.join(format!("{dir}/{name}.mdx")).exists()) {
                 continue;
             }
-            write_page(&repo.root, &file, &command_page(&mut help, bin, &name))?;
+            write_page(&repo.root, &file, &command_page(&mut help, bin, &name, &globals))?;
             wrote += 1;
         }
     }
     match command {
-        Some(command) if wrote == 0 => Err(format!("the program has no command `{command}` (it has: {})", known.join(", ")).into()),
+        Some(command) if wrote == 0 => Err(crate::fail::Recipe::new(
+            format!("the program has no command `{command}`"),
+            format!("name one it has: {}", known.join(", ")),
+        )),
         None if wrote == 0 => {
-            println!("Every command has a page under {dir}/.");
+            say!("Every command has a page under {dir}/.");
             Ok(())
         }
         _ => Ok(()),
     }
 }
 
-/// A command's page, from its help and its subcommands'.
-fn command_page(help: &mut Help, bin: &str, command: &str) -> String {
+/// A command's page, from its help and its subcommands'. The flags the
+/// program takes before any command are said once elsewhere, and left out.
+fn command_page(help: &mut Help, bin: &str, command: &str, globals: &[String]) -> String {
     let text = help.text(&[command]).unwrap_or_default();
     let about = commands::about(&text);
     let description = if about.ends_with(['.', '!', '?']) || about.is_empty() {
@@ -122,12 +130,12 @@ fn command_page(help: &mut Help, bin: &str, command: &str) -> String {
         naming::json_string(&description),
         usage_block(&text)
     );
-    page.push_str(&tables(&text));
+    page.push_str(&tables(&text, globals));
     let subcommands = help.names(&[command]);
     for sub in &subcommands {
         let inner = help.text(&[command, sub]).unwrap_or_default();
         page.push_str(&format!("\n## {bin} {command} {sub}\n\n{}\n{}\n", usage_block(&inner), commands::about(&inner)));
-        page.push_str(&tables(&inner));
+        page.push_str(&tables(&inner, globals));
     }
     page
 }
@@ -137,12 +145,13 @@ fn usage_block(help: &str) -> String {
 }
 
 /// The arguments and options of one help text, as tables.
-fn tables(help: &str) -> String {
+fn tables(help: &str, globals: &[String]) -> String {
     let mut out = String::new();
     for (heading, entries) in [("Arguments", commands::arguments(help)), ("Options", commands::options(help))] {
         let entries: Vec<_> = entries
             .into_iter()
             .filter(|(spec, _)| !spec.contains("--help") && !spec.contains("--version"))
+            .filter(|(spec, _)| commands::long_flag(spec).is_none_or(|flag| !globals.contains(&flag)))
             .collect();
         if entries.is_empty() {
             continue;
@@ -163,13 +172,16 @@ fn page(dir: &str, title: &str, description: Option<&str>, path: Option<PathBuf>
     let title = naming::one_line(title);
     let slug = naming::slug(&title);
     if slug.is_empty() {
-        return Err(format!("`{title}` leaves nothing for a file's name: write the title in English").into());
+        return Err(crate::fail::Recipe::new(
+            format!("`{title}` leaves nothing for a file's name"),
+            "write the title in English",
+        ));
     }
     let file = format!("{}/{dir}/{slug}.md", content_dir(&site));
     let mut front = format!("---\ntitle: {}\n", naming::json_string(&title));
     match description {
         Some(text) => front.push_str(&format!("description: {}\n", naming::json_string(&naming::one_line(text)))),
-        None => println!("It has no description yet: `--description` gives one, and the page's frontmatter holds it."),
+        None => step!("It has no description yet: `--description` gives one, and the page's frontmatter holds it."),
     }
     front.push_str("---\n\n");
     write_page(&repo.root, &file, &front)?;
@@ -177,8 +189,8 @@ fn page(dir: &str, title: &str, description: Option<&str>, path: Option<PathBuf>
         && config.contains("sidebar:")
         && !listed_in(&config, dir)
     {
-        println!(
-            "The sidebar of {}/astro.config.mjs lists no `{dir}/`: `{{ label: '{}', items: [{{ autogenerate: {{ directory: '{dir}' }} }}] }}` shows it.",
+        warn!(
+            "the sidebar of {}/astro.config.mjs lists no `{dir}/`: `{{ label: '{}', items: [{{ autogenerate: {{ directory: '{dir}' }} }}] }}` shows it.",
             site.dir,
             capitalise(dir)
         );
@@ -207,7 +219,7 @@ fn check(path: Option<PathBuf>) -> Result<bool, Box<dyn Error>> {
     let repo = repo_at(path)?;
     let product = Product::read(&repo);
     let site = site_of(&repo)?;
-    println!("lyrn docs check: {}, the site in {}/\n", repo.root.display(), site.dir);
+    say!("lyrn docs check: {}, the site in {}/\n", repo.root.display(), site.dir);
     let pages = Pages::read(&repo, &site);
 
     let mut outcomes: Vec<(&str, Outcome)> = vec![
@@ -225,11 +237,11 @@ fn check(path: Option<PathBuf>) -> Result<bool, Box<dyn Error>> {
         match outcome {
             Outcome::Pass(text) => {
                 passed += 1;
-                println!("✓ {name:<10}{text}");
+                say!("✓ {name:<10}{text}");
             }
             Outcome::Skip(text) => {
                 skipped += 1;
-                println!("- {name:<10}{text}");
+                say!("- {name:<10}{text}");
             }
             Outcome::Found(findings) => {
                 let fail = outcome.level() == Some(Level::Fail);
@@ -238,11 +250,11 @@ fn check(path: Option<PathBuf>) -> Result<bool, Box<dyn Error>> {
                 } else {
                     warned += 1;
                 }
-                println!("{} {name}", if fail { '✗' } else { '!' });
+                say!("{} {name}", if fail { '✗' } else { '!' });
                 for finding in findings {
-                    println!("    {} {}", if finding.level == Level::Fail { '✗' } else { '!' }, finding.what);
+                    say!("    {} {}", if finding.level == Level::Fail { '✗' } else { '!' }, finding.what);
                     if let Some(fix) = &finding.fix {
-                        println!("      → {fix}");
+                        say!("      → {fix}");
                     }
                 }
             }
@@ -259,7 +271,7 @@ fn check(path: Option<PathBuf>) -> Result<bool, Box<dyn Error>> {
     if skipped > 0 {
         parts.push(format!("{skipped} not applicable"));
     }
-    println!("\n{}", parts.join(", "));
+    say!("\n{}", parts.join(", "));
     Ok(failed == 0)
 }
 
@@ -324,6 +336,25 @@ fn flags(repo: &Repo, product: &Product, site: &Site, pages: &Pages) -> Outcome 
             continue;
         };
         let mut help = Help::new(&program);
+        // A flag the program takes before any command - `--quiet` - is in
+        // every command's help, and said once: on a page of the reference,
+        // not on each command's.
+        let globals = program_flags(&help);
+        for flag in &globals {
+            counted += 1;
+            let said = pages
+                .pages
+                .iter()
+                .any(|(file, _, text)| file.starts_with(&reference) && mentions_flag(text, flag));
+            if !said {
+                findings.push(
+                    Finding::fail(format!(
+                        "`{bin} {flag}`, which the program takes before any command, is on no page of the reference"
+                    ))
+                    .fix("say once what it does, on a page of the reference"),
+                );
+            }
+        }
         for command in help.names(&[]) {
             let text: Option<&str> = pages
                 .pages
@@ -353,7 +384,7 @@ fn flags(repo: &Repo, product: &Product, site: &Site, pages: &Pages) -> Outcome 
                 }
                 for (spec, _) in commands::options(&help_text) {
                     let Some(flag) = commands::long_flag(&spec) else { continue };
-                    if flag == "--help" || flag == "--version" {
+                    if flag == "--help" || flag == "--version" || globals.contains(&flag) {
                         continue;
                     }
                     counted += 1;
@@ -367,6 +398,18 @@ fn flags(repo: &Repo, product: &Product, site: &Site, pages: &Pages) -> Outcome 
         }
     }
     Outcome::from_findings(findings, || format!("{} on their commands' pages", plural(counted, "flag", "flags")))
+}
+
+/// The flags the program itself takes, before any command: its top-level
+/// help's options, but for `--help` and `--version`, which clap gives every
+/// program. A global one is in each command's help as well.
+fn program_flags(help: &Help) -> Vec<String> {
+    let text = help.text(&[]).unwrap_or_default();
+    commands::options(&text)
+        .into_iter()
+        .filter_map(|(spec, _)| commands::long_flag(&spec))
+        .filter(|flag| flag != "--help" && flag != "--version")
+        .collect()
 }
 
 /// Whether a page names a flag whole: `--with` is not in `--without`.
@@ -548,9 +591,12 @@ fn dev(path: Option<PathBuf>) -> Result<bool, Box<dyn Error>> {
     let site = site_of(&repo)?;
     let dir = repo.root.join(&site.dir);
     if !dir.join("node_modules").is_dir() {
-        println!("Installing the site's dependencies in {}/...", site.dir);
+        step!("Installing the site's dependencies in {}/...", site.dir);
         if !pnpm(&dir, "install")? {
-            return Err(format!("`pnpm install` failed in {}/", site.dir).into());
+            return Err(crate::fail::Recipe::new(
+                format!("`pnpm install` failed in {}/", site.dir),
+                format!("run `pnpm install` in {}/ to see why", site.dir),
+            ));
         }
     }
     pnpm(&dir, "dev")
@@ -570,7 +616,7 @@ fn pnpm(dir: &Path, command: &str) -> Result<bool, Box<dyn Error>> {
         .arg(command)
         .current_dir(dir)
         .status()
-        .map_err(|e| format!("pnpm did not start: {e} - the line builds its sites with pnpm"))?;
+        .map_err(|e| crate::fail::could_not_start("pnpm", e))?;
     Ok(status.success())
 }
 
