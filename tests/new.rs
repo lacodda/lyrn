@@ -387,7 +387,7 @@ fn a_service_s_block_goes_into_its_frontend() {
 fn a_block_is_refused_where_nothing_draws_with_dowel_and_by_a_name_dowel_lacks() {
     for (args, says) in [
         (vec!["--form", "cli", "--with", "block:login"], "the `cli` form draws nothing of dowel's"),
-        (vec!["--form", "service", "--with", "block:login"], "`--with spa` as well"),
+        (vec!["--form", "service", "--with", "block:login"], "add `--with spa`"),
         (vec!["--with", "block:nothing"], "has no `nothing` block - it has: block:"),
     ] {
         let dir = tempfile::tempdir().unwrap();

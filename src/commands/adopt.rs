@@ -33,6 +33,7 @@ use crate::commands::check::site::Site;
 use crate::commands::doctor::{Repo, audit};
 use crate::commands::init::name_of;
 use crate::commands::new::{Wanted, build_context};
+use crate::fail::Recipe;
 use crate::generate::{self, Plan, PlannedFile};
 use crate::naming;
 use crate::repo::{Facts, already_there, decision_log, origin_repo};
@@ -42,11 +43,7 @@ use crate::templates::{self, community, docs, dowel};
 pub fn run(args: AdoptArgs) -> Result<(), Box<dyn Error>> {
     let root = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
     if !root.is_dir() {
-        return Err(format!(
-            "`{}` is not a directory - `lyrn adopt` brings an existing repository up to the standard",
-            root.display()
-        )
-        .into());
+        return Err(crate::fail::not_a_directory(&root, "adopt"));
     }
 
     let facts = Facts::read(&root)?;
@@ -55,12 +52,20 @@ pub fn run(args: AdoptArgs) -> Result<(), Box<dyn Error>> {
         None => facts.form(&root)?,
     };
     if !form.adoptable() {
-        return Err(format!("a repository is not a `{form}`: a documentation site is added to one with `lyrn new <name> --form docs`").into());
+        return Err(Recipe::new(
+            format!("a repository is not a `{form}`"),
+            "a documentation site is added to one with `lyrn new <name> --form docs`",
+        ));
     }
 
     let name = match args.name.clone().or_else(|| facts.name.clone()) {
         Some(name) => {
-            naming::validate_name(&name).map_err(|reason| format!("the project is called `{name}`, which is not a project name: {reason} - pass `--name`"))?;
+            naming::validate_name(&name).map_err(|reason| {
+                Recipe::new(
+                    format!("the project is called `{name}`, which is not a project name: {reason}"),
+                    "pass `--name`",
+                )
+            })?;
             name
         }
         None => name_of(&root)?,
@@ -92,7 +97,7 @@ pub fn run(args: AdoptArgs) -> Result<(), Box<dyn Error>> {
     // to: the same rule `lyrn new` follows.
     let template = template::for_form(form)?;
     if let Some(notice) = template.origin.notice(Some(form)) {
-        println!("{notice}");
+        step!("{notice}");
     }
     let Kind::Lyrn(native) = &template.kind else {
         unreachable!("a form's template is a lyrn template; `for_form` refuses anything else")
@@ -131,7 +136,7 @@ pub fn run(args: AdoptArgs) -> Result<(), Box<dyn Error>> {
     let kept = notes.iter().filter(|(_, note)| note.is_some()).count();
 
     if missing.files.is_empty() {
-        println!("Nothing to add: `{}` already carries every file of the `{form}` standard.", root.display());
+        say!("Nothing to add: `{}` already carries every file of the `{form}` standard.", root.display());
         return Ok(());
     }
 
@@ -144,30 +149,30 @@ pub fn run(args: AdoptArgs) -> Result<(), Box<dyn Error>> {
     );
 
     if args.dry_run {
-        println!("Would add {heading}\n");
-        println!("{}", indent(&tree));
+        say!("Would add {heading}\n");
+        say!("{}", indent(&tree));
         return Ok(());
     }
     if interactive {
-        println!("\nWill add {heading}\n");
-        println!("{}\n", indent(&tree));
+        say!("\nWill add {heading}\n");
+        say!("{}\n", indent(&tree));
         if !confirm("Add them?")? {
-            println!("Nothing was written.");
+            step!("Nothing was written.");
             return Ok(());
         }
     }
 
     generate::write(&missing, &root)?;
-    println!("Added {} to `{}`.", plural(missing.files.len()), root.display());
+    step!("Added {} to `{}`.", plural(missing.files.len()), root.display());
 
-    println!("\nNext:");
-    println!("  git status    # what was added, before it is committed");
-    println!("  lyrn doctor   # it reads what git tracks, so it sees these once they are committed");
+    step!("\nNext:");
+    step!("  git status    # what was added, before it is committed");
+    step!("  lyrn doctor   # it reads what git tracks, so it sees these once they are committed");
     if let Some(decision) = decision.filter(|d| root.join(d.rsplit_once('/').map_or(".", |(dir, _)| dir)).join("README.md").is_file()) {
-        println!("  list {decision} in the index beside it    # the index is the repository's own");
+        step!("  list {decision} in the index beside it    # the index is the repository's own");
     }
     if Site::read(&repo).is_none() && !docs::FOREIGN_SITES.iter().any(|m| root.join(m).exists()) {
-        println!("  lyrn new {name} --form docs    # it has no documentation site");
+        step!("  lyrn new {name} --form docs    # it has no documentation site");
     }
     Ok(())
 }

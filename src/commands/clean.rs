@@ -63,7 +63,7 @@ pub fn run(args: CleanArgs) -> Result<bool, Box<dyn Error>> {
         };
         for path in &paths {
             if !path.is_dir() {
-                return Err(format!("`{}` is not a directory - `lyrn clean` cleans a repository", path.display()).into());
+                return Err(crate::fail::not_a_directory(path, "clean"));
             }
         }
         let named = paths
@@ -212,13 +212,13 @@ pub fn size(bytes: u64) -> String {
 }
 
 fn print_one(cleaned: &Cleaned, dry_run: bool) {
-    println!("lyrn clean: {}\n", cleaned.root.display());
+    say!("lyrn clean: {}\n", cleaned.root.display());
     if let Some(reason) = &cleaned.missing {
-        println!("✗ {reason}");
+        say!("✗ {reason}");
         return;
     }
     if cleaned.found.is_empty() {
-        println!("Nothing to remove: no ignored directory here that a build or an install writes again.");
+        say!("Nothing to remove: no ignored directory here that a build or an install writes again.");
         return;
     }
     let width = cleaned.found.iter().map(|f| f.path.len()).max().unwrap_or(0);
@@ -231,9 +231,9 @@ fn print_one(cleaned: &Cleaned, dry_run: bool) {
             (false, None) => "removed",
             (false, Some(_)) => "could not remove",
         };
-        println!("{verb:<12}  {:<width$}  {weighed:>size_width$}  {}", found.path, found.why);
+        say!("{verb:<12}  {:<width$}  {weighed:>size_width$}  {}", found.path, found.why);
         if let Some((_, reason)) = refused {
-            println!("              {reason}");
+            say!("              {reason}");
         }
     }
     let total = size(if dry_run {
@@ -242,24 +242,24 @@ fn print_one(cleaned: &Cleaned, dry_run: bool) {
         cleaned.bytes()
     });
     if dry_run {
-        println!("\n{total} to free: `lyrn clean` without --dry-run removes it.");
+        say!("\n{total} to free: `lyrn clean` without --dry-run removes it.");
     } else {
-        println!("\n{total} freed.");
+        say!("\n{total} freed.");
     }
 }
 
 fn print_table(results: &[Cleaned], skipped: &[Skipped], dry_run: bool) {
-    println!("lyrn clean: {} repositories\n", results.len());
+    say!("lyrn clean: {} repositories\n", results.len());
     let width = results.iter().map(|r| r.name.len()).max().unwrap_or(0);
     let mut total = 0;
     let mut cleaned = 0;
     for result in results {
         if let Some(reason) = &result.missing {
-            println!("  {:<width$}  - {reason}", result.name);
+            say!("  {:<width$}  - {reason}", result.name);
             continue;
         }
         if result.found.is_empty() {
-            println!("  {:<width$}  nothing to remove", result.name);
+            say!("  {:<width$}  nothing to remove", result.name);
             continue;
         }
         let bytes = if dry_run {
@@ -276,18 +276,18 @@ fn print_table(results: &[Cleaned], skipped: &[Skipped], dry_run: bool) {
         if result.found.len() > NAMED {
             parts.push(format!("and {} more", result.found.len() - NAMED));
         }
-        println!("  {:<width$}  {:>9}  {}", result.name, size(bytes), parts.join(", "));
+        say!("  {:<width$}  {:>9}  {}", result.name, size(bytes), parts.join(", "));
         for (path, reason) in &result.refused {
-            println!("  {:<width$}  ✗ {path} could not be removed: {reason}", "");
+            say!("  {:<width$}  ✗ {path} could not be removed: {reason}", "");
         }
     }
     for skip in skipped {
-        println!("  {:<width$}  - {}", skip.name, skip.reason);
+        say!("  {:<width$}  - {}", skip.name, skip.reason);
     }
     let verb = if dry_run { "to free" } else { "freed" };
-    println!("\n{} {verb} in {cleaned} of {} repositories.", size(total), results.len());
+    say!("\n{} {verb} in {cleaned} of {} repositories.", size(total), results.len());
     if dry_run && total > 0 {
-        println!("Nothing was removed: `lyrn clean` without --dry-run removes it.");
+        step!("Nothing was removed: `lyrn clean` without --dry-run removes it.");
     }
 }
 

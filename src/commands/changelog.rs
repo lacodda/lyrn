@@ -14,6 +14,7 @@ use crate::cli::ChangelogArgs;
 use crate::commands::check::product::Product;
 use crate::commands::doctor::Repo;
 use crate::commands::doctor::changelog::is_release;
+use crate::fail::Recipe;
 
 const FILE: &str = "CHANGELOG.md";
 
@@ -23,7 +24,7 @@ const HEADING: &str = "### 🖼️ Screens";
 pub fn run(args: ChangelogArgs) -> Result<(), Box<dyn Error>> {
     let root = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
     if !root.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn changelog` reads a repository", root.display()).into());
+        return Err(crate::fail::not_a_directory(&root, "changelog"));
     }
     let file = root.join(FILE);
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{FILE}: {e}"))?;
@@ -33,7 +34,7 @@ pub fn run(args: ChangelogArgs) -> Result<(), Box<dyn Error>> {
     })?;
 
     if !args.screens {
-        print!("{}", section.text(&text));
+        say_part!("{}", section.text(&text));
         return Ok(());
     }
 
@@ -41,20 +42,26 @@ pub fn run(args: ChangelogArgs) -> Result<(), Box<dyn Error>> {
     let tag = format!("v{}", section.version);
     let shots = screens_of(&repo, &tag);
     if shots.is_empty() {
-        return Err(format!("no screens for {tag}: they are kept in docs/screens/{tag}/, as .png, .jpg, .webp or .gif").into());
+        return Err(Recipe::new(
+            format!("no screens for {tag}"),
+            format!("keep them in docs/screens/{tag}/, as .png, .jpg, .webp or .gif"),
+        ));
     }
-    let github = Product::read(&repo)
-        .github
-        .ok_or("the changelog is read away from the repository, so its images need an absolute address, and this repository names none on GitHub")?;
+    let github = Product::read(&repo).github.ok_or_else(|| {
+        Recipe::new(
+            "the changelog is read away from the repository, so its images need an absolute address, and this repository names none on GitHub",
+            "point the `origin` remote at the repository on GitHub, or name it in the manifest's repository field",
+        )
+    })?;
     let block = screens_block(&github, &tag, &shots);
     let written = with_screens(&text, &section, &block);
     if written == text {
-        println!("{FILE} already shows the {} of {tag}.", plural(shots.len()));
+        say!("{FILE} already shows the {} of {tag}.", plural(shots.len()));
         return Ok(());
     }
     std::fs::write(&file, &written).map_err(|e| format!("{FILE}: {e}"))?;
-    println!("{FILE}: {} under {tag}.", plural(shots.len()));
-    println!(
+    say!("{FILE}: {} under {tag}.", plural(shots.len()));
+    step!(
         "The release page keeps the notes it was published with: add them with `gh release edit {tag}` if they belong there too. The images have to be at the tag for the links to answer."
     );
     Ok(())

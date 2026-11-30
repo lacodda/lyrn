@@ -41,23 +41,29 @@ const MOST_TOPICS: usize = 20;
 pub fn run(args: RepoArgs) -> Result<bool, Box<dyn Error>> {
     let path = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
     if !path.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn repo` keeps a repository", path.display()).into());
+        return Err(crate::fail::not_a_directory(&path, "repo"));
     }
     let repo = Repo::read(&path);
     if repo.git.is_none() {
-        return Err(format!("`{}` is not in a git repository - `lyrn repo` puts one on GitHub", path.display()).into());
+        return Err(crate::fail::not_in_a_repository(&path, "repo"));
     }
     let product = Product::read(&repo);
-    let slug = product.github.clone().ok_or(
-        "no GitHub repository is named here: `origin` points at none, and no manifest says `repository = \"https://github.com/OWNER/NAME\"` - name it in the manifest, or add the remote",
-    )?;
+    let slug = product.github.clone().ok_or_else(|| {
+        crate::fail::Recipe::new(
+            "no GitHub repository is named here: `origin` points at none, and no manifest says `repository = \"https://github.com/OWNER/NAME\"`",
+            "name it in the manifest, or add the remote",
+        )
+    })?;
     let wanted = Wanted::read(&repo, &product);
     let api = Api::new()?;
     if !api.signed_in() {
-        return Err("`lyrn repo` writes to GitHub, and there is no token to write with: `gh auth login`, or GH_TOKEN".into());
+        return Err(crate::fail::Recipe::new(
+            "`lyrn repo` writes to GitHub, and there is no token to write with",
+            "run `gh auth login`, or set GH_TOKEN",
+        ));
     }
 
-    println!("lyrn repo: {}, {slug}\n", repo.root.display());
+    say!("lyrn repo: {}, {slug}\n", repo.root.display());
     let mut report = Report::new(args.dry_run);
 
     let current = match api.find(&format!("repos/{slug}"))? {
@@ -309,9 +315,9 @@ impl Report {
                 State::Skip => '-',
                 State::Failed => '✗',
             };
-            println!("{sign} {:<COLUMN$}{}", line.name, line.text);
+            say!("{sign} {:<COLUMN$}{}", line.name, line.text);
             if let Some(fix) = &line.fix {
-                println!("    → {fix}");
+                say!("    → {fix}");
             }
         }
         let count = |state: State| self.lines.iter().filter(|l| l.state == state).count();
@@ -333,9 +339,9 @@ impl Report {
         if failed > 0 {
             parts.push(format!("{failed} refused"));
         }
-        println!("\n{}.", parts.join(", "));
+        say!("\n{}.", parts.join(", "));
         if self.dry_run && changed > 0 {
-            println!("Nothing was written: `lyrn repo` without --dry-run sets them.");
+            step!("Nothing was written: `lyrn repo` without --dry-run sets them.");
         }
     }
 }
@@ -365,7 +371,13 @@ fn create(api: &Api, slug: &str, wanted: &Wanted, private: bool) -> Result<(), B
 /// `origin` pointed at the new repository and what is committed pushed to
 /// it; the words for the report.
 fn push_origin(root: &Path, slug: &str) -> Result<String, Box<dyn Error>> {
-    let git = |args: &[&str]| Process::new("git").args(args).current_dir(root).output();
+    let git = |args: &[&str]| {
+        Process::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .map_err(|e| crate::fail::could_not_start("git", e))
+    };
     let mut said = String::new();
     let has_origin = git(&["remote", "get-url", "origin"])?.status.success();
     if !has_origin {

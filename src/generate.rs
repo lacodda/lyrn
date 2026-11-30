@@ -153,7 +153,7 @@ impl std::fmt::Display for GenerateError {
             GenerateError::DestinationMissing(p) => {
                 write!(f, "`{}` does not exist - this form adds to an existing repository", p.display())
             }
-            GenerateError::WouldOverwrite { root, paths, hint } => {
+            GenerateError::WouldOverwrite { root, paths, hint: _ } => {
                 write!(
                     f,
                     "nothing was written: {} already in `{}`:",
@@ -162,9 +162,6 @@ impl std::fmt::Display for GenerateError {
                 )?;
                 for path in paths {
                     write!(f, "\n  {}", path.display().to_string().replace('\\', "/"))?;
-                }
-                if let Some(hint) = hint {
-                    write!(f, "\n{hint}")?;
                 }
                 Ok(())
             }
@@ -183,6 +180,35 @@ impl std::fmt::Display for GenerateError {
 }
 
 impl std::error::Error for GenerateError {}
+
+impl GenerateError {
+    /// What gets past the refusal: said under the error, apart from what
+    /// went wrong (see `crate::fail`).
+    pub fn recipe(&self) -> Option<String> {
+        match self {
+            GenerateError::DestinationNotEmpty(_) => {
+                Some("give the project another name, or another directory with `--path`; `lyrn init` starts one in a directory that has files".to_string())
+            }
+            GenerateError::DestinationMissing(_) => Some("run it inside the repository it adds to, or name that one with `--path`".to_string()),
+            GenerateError::WouldOverwrite { paths, hint, .. } => Some(hint.map(str::to_string).unwrap_or_else(|| {
+                if paths.len() == 1 {
+                    "move it aside and run again"
+                } else {
+                    "move them aside and run again"
+                }
+                .to_string()
+            })),
+            GenerateError::ForeignSite { .. } => {
+                Some("keep the site the repository has, or remove it before adding the line's: one repository, one site".to_string())
+            }
+            GenerateError::Placeholder { .. } => Some("`lyrn template check` names every placeholder the template uses and what it is given".to_string()),
+            GenerateError::OutsideTheProject { .. } => {
+                Some("a file's path stays inside the project: fix the template's file name, or the answer it takes".to_string())
+            }
+            GenerateError::Io(_) => None,
+        }
+    }
+}
 
 impl From<io::Error> for GenerateError {
     fn from(e: io::Error) -> Self {

@@ -1,5 +1,14 @@
+// Every line goes through `out`, which serves a terminal, a pipe and a script
+// (see its header); a `println!` would panic into a closed pipe and ignore
+// `--quiet`.
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
+#[macro_use]
+mod out;
+
 mod cli;
 mod commands;
+mod fail;
 mod generate;
 mod github;
 mod hash;
@@ -23,6 +32,7 @@ use clap::Parser;
 
 fn main() -> ExitCode {
     let cli = cli::Cli::parse();
+    out::init(cli.quiet);
 
     let result = match cli.command {
         cli::Command::New(args) => commands::new::run(*args),
@@ -100,7 +110,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
+            out::error(&e, fail::recipe_of(e.as_ref()).as_deref());
             ExitCode::FAILURE
         }
     }

@@ -59,6 +59,13 @@ impl fmt::Display for NameError {
 
 impl std::error::Error for NameError {}
 
+impl NameError {
+    /// What a name that can be used looks like.
+    pub fn recipe(&self) -> String {
+        "a name is lowercase letters, digits and hyphens, from a letter to a letter or a digit: `my-app`, `kasl2`".to_string()
+    }
+}
+
 /// Check a project name against what a directory, a crate and an npm package
 /// can all be called at once. The strictest of the three wins.
 pub fn validate_name(name: &str) -> Result<(), NameError> {

@@ -16,6 +16,7 @@ use std::error::Error;
 use std::path::Path;
 
 use crate::cli::BrandPickArgs;
+use crate::fail::Recipe;
 use crate::repo::Facts;
 
 /// The line's marks: product, code, colour, and the second colour of a pair.
@@ -450,7 +451,7 @@ pub fn pick(args: BrandPickArgs) -> Result<bool, Box<dyn Error>> {
         None => Facts::read(Path::new("."))?
             .name
             .or_else(|| std::env::current_dir().ok()?.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .ok_or("name the product: `lyrn brand pick <name>`")?,
+            .ok_or_else(|| Recipe::new("no product to pick for", "name the product: `lyrn brand pick <name>`"))?,
     };
     let parse = |hex: &Option<String>| -> Result<Option<Rgb>, String> {
         hex.as_deref()
@@ -466,16 +467,16 @@ pub fn pick(args: BrandPickArgs) -> Result<bool, Box<dyn Error>> {
     }
 
     let marks = registry();
-    println!("lyrn brand pick: {name}, against the line's {} marks\n", marks.len());
+    say!("lyrn brand pick: {name}, against the line's {} marks\n", marks.len());
     let mut passed = true;
     let mut say = |verdict: &Verdict, label: &str| {
         if matches!(verdict, Verdict::Taken(_)) {
             passed = false;
         }
-        println!("  {} {label}{}", verdict.mark(), verdict.text());
+        say!("  {} {label}{}", verdict.mark(), verdict.text());
     };
 
-    println!("code");
+    say!("code");
     let codes: Vec<String> = match &args.code {
         Some(code) => vec![code.clone()],
         None => candidates(&name),
@@ -485,7 +486,7 @@ pub fn pick(args: BrandPickArgs) -> Result<bool, Box<dyn Error>> {
         // Without a code chosen the list is a menu, and a taken one is only
         // a choice not to make.
         if args.code.is_none() && matches!(verdict, Verdict::Taken(_)) {
-            println!("  ✗ {code}  {}", verdict.text());
+            say!("  ✗ {code}  {}", verdict.text());
         } else {
             say(&verdict, &format!("{code}  "));
         }
@@ -494,14 +495,14 @@ pub fn pick(args: BrandPickArgs) -> Result<bool, Box<dyn Error>> {
     let colours: Vec<Rgb> = colour.into_iter().chain(to).collect();
     match (colour, to) {
         (Some(single), None) => {
-            println!("\ncolour {}", single.hex());
+            say!("\ncolour {}", single.hex());
             say(&colour_verdict(single, &name, &marks), "");
         }
         (Some(from), Some(to)) => {
-            println!("\npair {} → {}", from.hex(), to.hex());
+            say!("\npair {} → {}", from.hex(), to.hex());
             say(&pair_verdict(from, to, &name, &marks), "");
         }
-        (None, Some(_)) => return Err("`--to` is the second colour of a pair: give the first with `--colour`".into()),
+        (None, Some(_)) => return Err(Recipe::new("`--to` is the second colour of a pair", "give the first with `--colour`")),
         (None, None) => {}
     }
 
@@ -511,19 +512,19 @@ pub fn pick(args: BrandPickArgs) -> Result<bool, Box<dyn Error>> {
         for code in shown {
             for verdict in known_verdicts(code, &colours) {
                 if !any {
-                    println!("\ncode on colour");
+                    say!("\ncode on colour");
                     any = true;
                 }
                 if args.code.is_some() {
                     say(&verdict, "");
                 } else {
-                    println!("  {} {}", verdict.mark(), verdict.text());
+                    say!("  {} {}", verdict.mark(), verdict.text());
                 }
             }
         }
         if !any {
             let which: Vec<&str> = shown.iter().map(String::as_str).collect();
-            println!(
+            say!(
                 "\ncode on colour\n  ✓ no known mark is {} on {}",
                 which.join(", "),
                 colours.iter().map(|c| c.hex()).collect::<Vec<_>>().join(" or ")
@@ -533,14 +534,14 @@ pub fn pick(args: BrandPickArgs) -> Result<bool, Box<dyn Error>> {
 
     let free = free_hues(&marks);
     if free.is_empty() {
-        println!("\nNo hue is free for a single colour: a new mark takes a pair.");
+        say!("\nNo hue is free for a single colour: a new mark takes a pair.");
     } else {
         let listed: Vec<String> = free
             .iter()
             .take(4)
             .map(|(hue, room)| format!("{hue:.0}° {} ({room:.0}° clear)", Rgb::of_hue(*hue).hex()))
             .collect();
-        println!("\nfree for a single colour: {}", listed.join(", "));
+        say!("\nfree for a single colour: {}", listed.join(", "));
     }
     Ok(passed)
 }

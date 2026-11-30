@@ -40,7 +40,7 @@ pub struct Output {
 pub fn run(args: AssetsArgs) -> Result<(), Box<dyn Error>> {
     let path = args.path.unwrap_or_else(|| PathBuf::from("."));
     if !path.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn assets` draws a repository's mark", path.display()).into());
+        return Err(crate::fail::not_a_directory(&path, "assets"));
     }
     let repo = Repo::read(&path);
     let facts = repo.facts.as_ref().map_err(|e| e.clone())?;
@@ -49,7 +49,7 @@ pub fn run(args: AssetsArgs) -> Result<(), Box<dyn Error>> {
         .clone()
         .or_else(|| repo.root.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_default();
-    println!("lyrn assets: {}, {name}\n", repo.root.display());
+    say!("lyrn assets: {}, {name}\n", repo.root.display());
 
     let mut written: Vec<(String, String)> = Vec::new();
     let mut unchanged: Vec<(String, String)> = Vec::new();
@@ -84,23 +84,23 @@ pub fn run(args: AssetsArgs) -> Result<(), Box<dyn Error>> {
 
     let width = written.iter().chain(&unchanged).map(|(p, _)| p.len()).max().unwrap_or(0);
     for (path, what) in &written {
-        println!("wrote      {path:width$}  {what}");
+        say!("wrote      {path:width$}  {what}");
     }
     for (path, what) in &unchanged {
-        println!("unchanged  {path:width$}  {what}");
+        say!("unchanged  {path:width$}  {what}");
     }
     if chosen_now {
-        println!("\nlyrn.toml: `mark = \"chosen\"` - the project wears a mark of its own now");
+        step!("\nlyrn.toml: `mark = \"chosen\"` - the project wears a mark of its own now");
     }
     if written.iter().any(|(p, _)| p == SOCIAL) {
         let settings = Product::read(&repo)
             .github
             .map(|r| format!("https://github.com/{r}/settings"))
             .unwrap_or_else(|| "the repository's settings on GitHub".to_string());
-        println!("\n{SOCIAL} changed: upload it by hand at {settings} → Social preview - GitHub has no API for it");
+        step!("\n{SOCIAL} changed: upload it by hand at {settings} → Social preview - GitHub has no API for it");
     }
     for script in repo.files.iter().filter(|f| f.ends_with("export-assets.mjs") && !is_test_material(f)) {
-        println!("\n{script} draws these too, by a rule of its own: delete it - `lyrn assets` is the one drawing");
+        step!("\n{script} draws these too, by a rule of its own: delete it - `lyrn assets` is the one drawing");
     }
     Ok(())
 }
@@ -200,7 +200,10 @@ fn mark_the_choice(root: &Path) -> Result<bool, Box<dyn Error>> {
 pub fn read_mark(root: &Path) -> Result<Mark, Box<dyn Error>> {
     let read = |path: &str| std::fs::read(root.join(path)).ok();
     let (Some(l), Some(m), Some(s)) = (read(L), read(M), read(S)) else {
-        return Err("no masters in assets/: the mark's levels live there as logo.svg (L), logo-m.svg (M) and logo-s.svg (S) - `lyrn assets --from <directory>` takes them in from the mark's generator".into());
+        return Err(crate::fail::Recipe::new(
+            "no masters in assets/: the mark's levels live there as logo.svg (L), logo-m.svg (M) and logo-s.svg (S)",
+            "take them in from the mark's generator with `lyrn assets --from <directory>`",
+        ));
     };
     let banner = read(BANNER);
     let masters = Masters {

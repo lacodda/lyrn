@@ -25,6 +25,7 @@ use yaml_rust2::Yaml;
 
 use crate::cli::CiArgs;
 use crate::commands::doctor::Git;
+use crate::fail::Recipe;
 use crate::workflows::expr::{self, Scope, Value};
 use crate::workflows::{self, Combination, Start, Workflow};
 
@@ -97,22 +98,19 @@ pub struct Planned {
 
 pub fn run(args: CiArgs) -> Result<bool, Box<dyn Error>> {
     let path = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
-    let git = Git::open(&path).ok_or_else(|| {
-        format!(
-            "`{}` is not in a git repository - `lyrn ci` runs what a push of a commit starts",
-            path.display()
+    let git = Git::open(&path).ok_or_else(|| crate::fail::not_in_a_repository(&path, "ci"))?;
+    let root = git.root().to_path_buf();
+    let head = git.run(&["rev-parse", "HEAD"]).map(|s| s.trim().to_string()).ok_or_else(|| {
+        Recipe::new(
+            "the repository has no commit yet - CI runs on a commit",
+            "commit the files, then run `lyrn ci` again",
         )
     })?;
-    let root = git.root().to_path_buf();
-    let head = git
-        .run(&["rev-parse", "HEAD"])
-        .map(|s| s.trim().to_string())
-        .ok_or("the repository has no commit yet - CI runs on a commit")?;
     let branch = branch(&git);
     let changed = changed_files(&git);
     let workflows = committed_workflows(&git)?;
     if workflows.is_empty() {
-        println!("lyrn ci: {} at {} carries no workflows - there is no CI to run", root.display(), &head[..7]);
+        say!("lyrn ci: {} at {} carries no workflows - there is no CI to run", root.display(), &head[..7]);
         return Ok(true);
     }
 
@@ -138,21 +136,26 @@ pub fn run(args: CiArgs) -> Result<bool, Box<dyn Error>> {
     }
 
     let dirty = git.run(&["status", "--porcelain"]).is_some_and(|s| !s.trim().is_empty());
-    println!("lyrn ci: {} at {}, as a push of `{branch}` would run it", root.display(), &head[..7]);
-    if dirty {
-        println!("The work tree has changes the commit does not: CI sees the commit, and so does this run.");
-    }
-
+    // The header of a listing is part of the answer; the header of a run is
+    // the run introducing itself.
     if args.list {
-        print!("{}", list(&plan));
+        say!("lyrn ci: {} at {}, as a push of `{branch}` would run it", root.display(), &head[..7]);
+        if dirty {
+            say!("The work tree has changes the commit does not: CI sees the commit, and so does this run.");
+        }
+        say_part!("{}", list(&plan));
         return Ok(true);
+    }
+    step!("lyrn ci: {} at {}, as a push of `{branch}` would run it", root.display(), &head[..7]);
+    if dirty {
+        step!("The work tree has changes the commit does not: CI sees the commit, and so does this run.");
     }
 
     let slug = crate::repo::origin_repo(&root);
     let origin = git.run(&["remote", "get-url", "origin"]).map(|s| s.trim().to_string());
     let work = copy::work_dir(&root);
     let checkout = copy::prepare(&root, &work, &head, origin.as_deref())?;
-    println!("Checked out clean in {}\n", checkout.display());
+    step!("Checked out clean in {}\n", checkout.display());
     let context = run::Context {
         checkout,
         work,

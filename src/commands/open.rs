@@ -13,6 +13,7 @@ use crate::commands::check::product::{Kind, Product};
 use crate::commands::check::site::Site;
 use crate::commands::doctor::Repo;
 use crate::commands::repo::{release_workflow, site_address};
+use crate::fail::Recipe;
 
 /// A shopfront, by the name `lyrn open` takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -34,26 +35,28 @@ pub enum Place {
 pub fn run(args: OpenArgs) -> Result<(), Box<dyn Error>> {
     let path = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
     if !path.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn open` opens a repository's pages", path.display()).into());
+        return Err(crate::fail::not_a_directory(&path, "open"));
     }
     let repo = Repo::read(&path);
     let product = Product::read(&repo);
     let url = address(&repo, &product, args.place.unwrap_or(Place::Repo))?;
     if args.print {
-        println!("{url}");
+        say!("{url}");
         return Ok(());
     }
-    println!("opening {url}");
+    step!("opening {url}");
     browse(&url)
 }
 
 /// Where a shopfront of this repository is.
 pub fn address(repo: &Repo, product: &Product, place: Place) -> Result<String, Box<dyn Error>> {
     let github = || {
-        product
-            .github
-            .clone()
-            .ok_or_else(|| "no GitHub repository is named here: `origin` points at none, and no manifest says `repository`".to_string())
+        product.github.clone().ok_or_else(|| {
+            Recipe::new(
+                "no GitHub repository is named here: `origin` points at none, and no manifest says `repository`",
+                "point `origin` at the repository on GitHub, or name it in a manifest's `repository`",
+            )
+        })
     };
     let published = |kind: Kind| {
         let mut manifests: Vec<_> = product.manifests.iter().filter(|m| m.kind == kind && m.publishable).collect();
@@ -62,10 +65,12 @@ pub fn address(repo: &Repo, product: &Product, place: Place) -> Result<String, B
     };
     Ok(match place {
         Place::Repo => format!("https://github.com/{}", github()?),
-        Place::Docs => Site::read(repo)
-            .as_ref()
-            .and_then(site_address)
-            .ok_or("no documentation site here whose config says where it is served - `lyrn new <name> --form docs` adds one")?,
+        Place::Docs => Site::read(repo).as_ref().and_then(site_address).ok_or_else(|| {
+            Recipe::new(
+                "no documentation site here whose config says where it is served",
+                "add one with `lyrn new <name> --form docs`",
+            )
+        })?,
         Place::Ci => {
             let workflow = release_workflow(&repo.root).unwrap_or_else(|| "ci.yml".to_string());
             format!("https://github.com/{}/actions/workflows/{workflow}", github()?)
@@ -111,9 +116,10 @@ fn browse(url: &str) -> Result<(), Box<dyn Error>> {
     } else {
         ("xdg-open", vec![url])
     };
-    Process::new(program)
-        .args(&args)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("could not open a browser with `{program}`: {e} - `lyrn open --print` prints the address instead").into())
+    Process::new(program).args(&args).spawn().map(|_| ()).map_err(|e| {
+        Recipe::new(
+            format!("could not open a browser with `{program}`: {e}"),
+            "print the address instead with `lyrn open --print`",
+        )
+    })
 }

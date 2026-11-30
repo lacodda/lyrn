@@ -12,17 +12,17 @@ use std::path::{Path, PathBuf};
 
 use crate::cli::InitArgs;
 use crate::commands::new::{generate_project, template_for};
+use crate::fail::Recipe;
 use crate::model::Placement;
 use crate::naming;
 
 pub fn run(args: InitArgs) -> Result<(), Box<dyn Error>> {
     let root = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
     if !root.is_dir() {
-        return Err(format!(
-            "`{}` is not a directory - `lyrn init` starts a project in one that exists; `lyrn new` creates it",
-            root.display()
-        )
-        .into());
+        return Err(Recipe::new(
+            format!("`{}` is not a directory", root.display()),
+            "`lyrn init` starts a project in a directory that exists; `lyrn new` creates one",
+        ));
     }
 
     let name = match &args.name {
@@ -38,8 +38,13 @@ pub fn run(args: InitArgs) -> Result<(), Box<dyn Error>> {
 pub fn name_of(dir: &Path) -> Result<String, Box<dyn Error>> {
     let full = dir.canonicalize()?;
     let Some(name) = full.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-        return Err(format!("`{}` has no name to take - pass `--name`", dir.display()).into());
+        return Err(Recipe::new(format!("`{}` has no name to take", dir.display()), "pass `--name`"));
     };
-    naming::validate_name(&name).map_err(|reason| format!("the directory is called `{name}`, which is not a project name: {reason} - pass `--name`"))?;
+    naming::validate_name(&name).map_err(|reason| {
+        Recipe::new(
+            format!("the directory is called `{name}`, which is not a project name: {reason}"),
+            "pass `--name`",
+        )
+    })?;
     Ok(name)
 }

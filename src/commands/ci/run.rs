@@ -3,7 +3,7 @@
 //! only GitHub can do.
 
 use std::fs::File;
-use std::io::{IsTerminal, Write};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
 use std::time::{Duration, Instant};
@@ -47,14 +47,14 @@ pub fn all(context: &Context, plan: &[Planned]) -> bool {
     let started = Instant::now();
     for planned in plan {
         if let Start::Not(reason) = &planned.start {
-            println!("{} - not started: it {reason}\n", planned.workflow.name());
+            step!("{} - not started: it {reason}\n", planned.workflow.name());
             continue;
         }
         if planned.rows.is_empty() {
-            println!("{} - none of its jobs was chosen\n", planned.workflow.name());
+            step!("{} - none of its jobs was chosen\n", planned.workflow.name());
             continue;
         }
-        println!("{}", planned.workflow.name());
+        step!("{}", planned.workflow.name());
         let jobs = planned.workflow.jobs();
         // A job's rows end together: one failed row fails the job for the
         // jobs that need it.
@@ -70,13 +70,13 @@ pub fn all(context: &Context, plan: &[Planned]) -> bool {
             for row in rows {
                 let label = format!("{}: {}", planned.workflow.name(), row.title);
                 if let Some(reason) = &row.skip {
-                    println!("  - {} - {reason}", row.title);
+                    step!("  - {} - {reason}", row.title);
                     ended.push((label, Ended::Skipped(reason.clone())));
                     continue;
                 }
                 if let Some(need) = unmet(job, &results) {
                     let reason = format!("needs {need}, which did not pass");
-                    println!("  - {} - {reason}", row.title);
+                    step!("  - {} - {reason}", row.title);
                     ended.push((label, Ended::Skipped(reason)));
                     job_result = "skipped";
                     continue;
@@ -92,9 +92,9 @@ pub fn all(context: &Context, plan: &[Planned]) -> bool {
             results.push((id.to_string(), job_result, outputs));
         }
         if let Some(line) = super::elsewhere(&planned.rows) {
-            print!("{line}");
+            step_part!("{line}");
         }
-        println!();
+        step!();
     }
 
     let failed: Vec<String> = ended
@@ -123,15 +123,15 @@ pub fn all(context: &Context, plan: &[Planned]) -> bool {
     if skipped > 0 {
         parts.push(format!("{skipped} not run here"));
     }
-    println!("{} in {}", parts.join(", "), duration(started.elapsed()));
+    say!("{} in {}", parts.join(", "), duration(started.elapsed()));
     for failure in &failed {
-        println!("  ✗ {failure}");
+        say!("  ✗ {failure}");
     }
     for reason in &blocked {
-        println!("  ! {reason} - install it and run again");
+        say!("  ! {reason} - install it and run again");
     }
     if counter > 0 {
-        println!("Logs: {}", logs.display());
+        step!("Logs: {}", logs.display());
     }
     failed.is_empty() && blocked.is_empty()
 }
@@ -185,7 +185,7 @@ fn run_row(context: &Context, workflow: &Workflow, job: &Job, row: &Row, number:
     } else {
         String::new()
     };
-    println!("  {}{crossed}", row.title);
+    step!("  {}{crossed}", row.title);
     let started = Instant::now();
 
     let mut scope = job_scope(context, row, &temp);
@@ -200,7 +200,7 @@ fn run_row(context: &Context, workflow: &Workflow, job: &Job, row: &Row, number:
     );
     if let Some(services) = job.doc["services"].as_hash() {
         let names: Vec<String> = services.keys().filter_map(scalar).collect();
-        println!(
+        step!(
             "    · its {} service is not started here: the steps reach whatever answers where they look",
             names.join(", ")
         );
@@ -222,11 +222,11 @@ fn run_row(context: &Context, workflow: &Workflow, job: &Job, row: &Row, number:
     match expr::condition(scalar(&job.doc["if"]).as_deref(), &scope) {
         Ok(true) => {}
         Ok(false) => {
-            println!("    - its condition is false on this push");
+            step!("    - its condition is false on this push");
             return (Ended::Skipped("its condition is false on this push".to_string()), Value::Null);
         }
         Err(reason) => {
-            println!("    - its condition {reason}");
+            step!("    - its condition {reason}");
             return (Ended::Skipped(format!("its condition {reason}")), Value::Null);
         }
     }
@@ -245,13 +245,13 @@ fn run_row(context: &Context, workflow: &Workflow, job: &Job, row: &Row, number:
             Ok(true) => {}
             Ok(false) => {
                 if failed_at.is_none() {
-                    println!("    - {title} - its condition is false here");
+                    step!("    - {title} - its condition is false here");
                 }
                 state.record(step, "skipped", Value::Null);
                 continue;
             }
             Err(reason) => {
-                println!("    - {title} - its condition {reason}");
+                step!("    - {title} - its condition {reason}");
                 state.record(step, "skipped", Value::Null);
                 continue;
             }
@@ -331,19 +331,19 @@ fn run_row(context: &Context, workflow: &Workflow, job: &Job, row: &Row, number:
     let took = duration(started.elapsed());
     match (failed_at, blocked) {
         (Some(step), _) => {
-            println!("  ✗ {} failed at \"{step}\", {took}", row.title);
+            say!("  ✗ {} failed at \"{step}\", {took}", row.title);
             (Ended::Failed(step), outputs)
         }
         (None, Some(reason)) => {
-            println!("  ! {} could not run here: {reason}, {took}", row.title);
+            say!("  ! {} could not run here: {reason}, {took}", row.title);
             (Ended::Blocked(reason), outputs)
         }
         (None, None) if !ran_any => {
-            println!("  - {} ran nothing: none of its steps runs here", row.title);
+            step!("  - {} ran nothing: none of its steps runs here", row.title);
             (Ended::Skipped("none of its steps runs here".to_string()), outputs)
         }
         (None, None) => {
-            println!("  ✓ {} passed, {took}", row.title);
+            step!("  ✓ {} passed, {took}", row.title);
             (Ended::Passed, outputs)
         }
     }
@@ -473,28 +473,28 @@ fn report(title: &str, outcome: &Outcome, log: &Path) {
     match outcome {
         Outcome::Ran { ok: true, note, took, .. } => {
             let note = once(note).map_or(String::new(), |n| format!(" ({n})"));
-            println!("    ✓ {title}  {}{note}", duration(*took));
+            step!("    ✓ {title}  {}{note}", duration(*took));
         }
         Outcome::Ran { ok: false, note, took, .. } => {
             let note = once(note).map_or(String::new(), |n| format!(" ({n})"));
-            println!("    ✗ {title}  {}{note}", duration(*took));
+            say!("    ✗ {title}  {}{note}", duration(*took));
             let text = std::fs::read_to_string(log).unwrap_or_default();
             let lines: Vec<&str> = text.lines().collect();
             for line in &lines[lines.len().saturating_sub(30)..] {
-                println!("        {line}");
+                say!("        {line}");
             }
-            println!("        whole log: {}", log.display());
+            say!("        whole log: {}", log.display());
         }
-        Outcome::Read(what) => println!("    · {title} - {what}"),
-        Outcome::Note(what) => println!("    ! {title} - {what}"),
-        Outcome::Skip(why) => println!("    - {title} - {why}"),
-        Outcome::Unsure(reason) => println!("    ! {title} - {reason}"),
+        Outcome::Read(what) => step!("    · {title} - {what}"),
+        Outcome::Note(what) => step!("    ! {title} - {what}"),
+        Outcome::Skip(why) => step!("    - {title} - {why}"),
+        Outcome::Unsure(reason) => step!("    ! {title} - {reason}"),
         Outcome::Blocked { program, took } => {
-            println!(
+            step!(
                 "    ! {title}  {} - needs {program}, which is not installed here; the commit is not at fault",
                 duration(*took)
             );
-            println!("        whole log: {}", log.display());
+            step!("        whole log: {}", log.display());
         }
     }
 }
@@ -666,8 +666,7 @@ fn run_command(
 
     let progress = std::io::stdout().is_terminal();
     if progress {
-        print!("    … {title}");
-        let _ = std::io::stdout().flush();
+        step_part!("    … {title}");
     }
     let started = Instant::now();
     let result = (|| -> std::io::Result<bool> {
@@ -682,7 +681,7 @@ fn run_command(
         Ok(command.status()?.success())
     })();
     if progress {
-        print!("\r");
+        step_part!("\r");
     }
     let took = started.elapsed();
     let ok = match result {

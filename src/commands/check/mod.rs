@@ -33,6 +33,7 @@ use serde_json::{Value, json};
 
 use crate::cli::CheckArgs;
 use crate::commands::doctor::{Level, Outcome, Repo};
+use crate::fail::Recipe;
 use crate::rigger::Skipped;
 
 use self::product::Product;
@@ -143,7 +144,7 @@ impl Shop {
             Shop::Site => site::check(repo, product),
             Shop::Installers => installers::check(repo, product),
             Shop::Release => release::check(repo),
-            // Asked of the forge, not of the files: eleased answers them.
+            // Asked of the forge, not of the files: `--release` answers them.
             Shop::Page | Shop::Registries | Shop::Links | Shop::Live | Shop::Install | Shop::Taps => Outcome::Skip("asked with --release".to_string()),
         }
     }
@@ -181,9 +182,9 @@ impl Report {
 
 pub fn run(args: CheckArgs) -> Result<bool, Box<dyn Error>> {
     if let Some(shop) = args.explain {
-        println!("{} - {}\n", shop.name(), shop.summary());
-        println!("{}", shop.lesson().trim_end());
-        println!("\nMore: {DOCS}#{}", shop.name());
+        say!("{} - {}\n", shop.name(), shop.summary());
+        say!("{}", shop.lesson().trim_end());
+        say!("\nMore: {DOCS}#{}", shop.name());
         return Ok(true);
     }
     // `--release` alone means each repository's newest release; a tag names
@@ -191,10 +192,13 @@ pub fn run(args: CheckArgs) -> Result<bool, Box<dyn Error>> {
     let tag = args.release.as_deref().filter(|t| !t.is_empty());
     if let Some(tag) = tag {
         if args.all || args.paths.len() > 1 {
-            return Err(format!("`--release {tag}` names one repository's release - leave the tag out to check the newest release of each").into());
+            return Err(Recipe::new(
+                format!("`--release {tag}` names one repository's release"),
+                "leave the tag out to check the newest release of each",
+            ));
         }
         if !tag.starts_with('v') {
-            return Err(format!("`{tag}` is not a release tag - write it as vX.Y.Z").into());
+            return Err(Recipe::new(format!("`{tag}` is not a release tag"), "write it as vX.Y.Z"));
         }
     }
     let released = args.release.is_some().then_some(Released { tag, install: args.install });
@@ -209,7 +213,7 @@ pub fn run(args: CheckArgs) -> Result<bool, Box<dyn Error>> {
         };
         for path in &paths {
             if !path.is_dir() {
-                return Err(format!("`{}` is not a directory - `lyrn check` checks a repository", path.display()).into());
+                return Err(crate::fail::not_a_directory(path, "check"));
             }
         }
         let named = paths
@@ -231,11 +235,11 @@ pub fn run(args: CheckArgs) -> Result<bool, Box<dyn Error>> {
     });
     let passed = reports.iter().all(Report::passed);
     if args.json {
-        println!("{}", render_json(&reports, &skipped));
+        say!("{}", render_json(&reports, &skipped));
     } else if reports.len() == 1 && !args.all {
-        print!("{}", render_one(&reports[0]));
+        say_part!("{}", render_one(&reports[0]));
     } else {
-        print!("{}", render_table(&reports, &skipped, args.all));
+        say_part!("{}", render_table(&reports, &skipped, args.all));
     }
     Ok(passed)
 }

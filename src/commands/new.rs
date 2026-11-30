@@ -5,6 +5,7 @@ use std::process::Command as Process;
 
 use crate::cli::{IdentityArgs, NewArgs, ProjectArgs};
 use crate::commands::assets;
+use crate::fail::Recipe;
 use crate::generate::{self, GenerateError, Plan};
 use crate::host;
 use crate::model::{Context, Form, Hook, Placement};
@@ -57,14 +58,16 @@ pub fn build_context(wanted: &Wanted, native: &Native, origin: &Origin, interact
     let host = match (args.host, args.form.takes_a_host()) {
         (Some(name), true) => Some(host::find(name)?),
         (Some(name), false) => {
-            return Err(format!("the `{}` form is not generated against a host, so `--host {name}` means nothing", args.form).into());
+            return Err(Recipe::new(
+                format!("the `{}` form is not generated against a host, so `--host {name}` means nothing", args.form),
+                "leave `--host` out",
+            ));
         }
         (None, true) => {
-            return Err(format!(
-                "`--form plugin` needs the application the plugin extends: `--host {}` (see `lyrn forms`)",
-                host::ALL.first().map(|h| h.name).unwrap_or("HOST")
-            )
-            .into());
+            return Err(Recipe::new(
+                "`--form plugin` needs the application the plugin extends",
+                format!("pass `--host {}` (see `lyrn forms`)", host::ALL.first().map(|h| h.name).unwrap_or("HOST")),
+            ));
         }
         (None, false) => None,
     };
@@ -304,8 +307,8 @@ pub mod blocks {
             .filter(|f| f.path.file_name().is_some_and(|n| n == "components.json"))
             .min_by_key(|f| f.path.components().count())
             .ok_or_else(|| match form {
-                Form::Service => "the `service` form draws with dowel only with its `spa` add-on: `--with spa` as well".to_string(),
-                form => format!("the `{form}` form draws nothing of dowel's, so a block has nowhere to go"),
+                Form::Service => crate::fail::Recipe::new("the `service` form draws with dowel only with its `spa` add-on", "add `--with spa`"),
+                form => format!("the `{form}` form draws nothing of dowel's, so a block has nowhere to go").into(),
             })?;
         let frontend = config.path.parent().unwrap_or(Path::new("")).to_path_buf();
         let places = Places::read(&String::from_utf8_lossy(&config.contents))?;
@@ -394,13 +397,16 @@ pub fn generate_project(name: &str, template: &Template, project: &ProjectArgs, 
         Kind::CargoGenerate(_) => None,
     };
     if let Some(notice) = template.origin.notice(form) {
-        println!("{notice}");
+        step!("{notice}");
     }
 
     let planned = match &template.kind {
         Kind::Lyrn(native) => {
             if !project.define.is_empty() {
-                return Err("`--define` answers a cargo-generate template's placeholders; this is a lyrn template, which asks with its own flags".into());
+                return Err(Recipe::new(
+                    "`--define` answers a cargo-generate template's placeholders; this is a lyrn template",
+                    "drop `--define`: a lyrn template asks with its own flags, listed by `lyrn new --help`",
+                ));
             }
             let (addons, blocks) = blocks::split(&project.with)?;
             // A site added to a repository describes the product already
@@ -479,10 +485,10 @@ pub fn generate_project(name: &str, template: &Template, project: &ProjectArgs, 
     let adds = planned.form.is_some_and(|f| f.placement() == Placement::IntoExisting);
     let verb = if adds { "add" } else { "create" };
     if project.dry_run {
-        println!("Would {verb} {} in `{}`:\n", plural(plan.files.len()), root.display());
-        println!("{}", indent(&plan.tree()));
+        say!("Would {verb} {} in `{}`:\n", plural(plan.files.len()), root.display());
+        say!("{}", indent(&plan.tree()));
         if !adds && let Some(product) = project.identity.accent.as_deref().filter(|a| dowel::product_mark(a).is_some()) {
-            println!("\nWearing the mark of {product}: `lyrn assets` draws its rasters beside these.");
+            say!("\nWearing the mark of {product}: `lyrn assets` draws its rasters beside these.");
         }
         return Ok(());
     }
@@ -492,16 +498,16 @@ pub fn generate_project(name: &str, template: &Template, project: &ProjectArgs, 
     // that brings more (or less) than was expected is cheapest to notice
     // here, before it is files on disk and a first commit.
     if interactive {
-        println!("\nWill {verb} {} in `{}`:\n", plural(plan.files.len()), root.display());
-        println!("{}\n", indent(&plan.tree()));
+        say!("\nWill {verb} {} in `{}`:\n", plural(plan.files.len()), root.display());
+        say!("{}\n", indent(&plan.tree()));
         // A template from outside says what it will run as well as what it
         // will write: its commands are the part a tree does not show.
         if template.origin != Origin::BuiltIn && !project.no_hooks && !planned.hooks.is_empty() {
             let commands: Vec<String> = planned.hooks.iter().map(|h| h.run.join(" ")).collect();
-            println!("Then it runs: {}\n", commands.join(" · "));
+            say!("Then it runs: {}\n", commands.join(" · "));
         }
         if !confirm(&format!("{} them?", capitalise(verb)))? {
-            println!("Nothing was written.");
+            step!("Nothing was written.");
             return Ok(());
         }
     }
@@ -512,7 +518,7 @@ pub fn generate_project(name: &str, template: &Template, project: &ProjectArgs, 
 
     generate::write(plan, root)?;
     let done = if adds { "Added" } else { "Created" };
-    println!("{done} {} in `{}`.", plural(plan.files.len()), root.display());
+    step!("{done} {} in `{}`.", plural(plan.files.len()), root.display());
 
     // A product of the line brings its mark: the masters and what is drawn from
     // them replace the umbrella mark, before the first commit. A documentation
@@ -521,7 +527,7 @@ pub fn generate_project(name: &str, template: &Template, project: &ProjectArgs, 
         assets::draw_the_site_s_copies(root, "docs")?;
     } else if let Some(product) = project.identity.accent.as_deref().filter(|a| dowel::product_mark(a).is_some()) {
         assets::wear_product_mark(root, product)?;
-        println!("Wearing the mark of {product}, every raster drawn from it.");
+        step!("Wearing the mark of {product}, every raster drawn from it.");
     }
 
     if !project.no_hooks {
@@ -552,18 +558,18 @@ fn register_with_turnout(plan: &Plan, root: &Path) {
         Ok(Some(described)) => described,
         Ok(None) => return,
         Err(reason) => {
-            println!("Not registered with turnout: {reason}");
+            step!("Not registered with turnout: {reason}");
             return;
         }
     };
     let port = described.stand.as_ref().map(|s| format!(", its stand on port {}", s.port)).unwrap_or_default();
     match crate::turnout::register(root, &described) {
-        Ok(crate::turnout::Registered::Added) => println!("Registered with turnout as {}{port}.", described.name),
-        Ok(crate::turnout::Registered::Kept { .. }) => println!("turnout knows {} here already{port}.", described.name),
+        Ok(crate::turnout::Registered::Added) => step!("Registered with turnout as {}{port}.", described.name),
+        Ok(crate::turnout::Registered::Kept { .. }) => step!("turnout knows {} here already{port}.", described.name),
         Err(crate::turnout::Trouble::Missing) => {
-            println!("turnout is not installed here: `lyrn stand up` registers {} once it is.", described.name)
+            step!("turnout is not installed here: `lyrn stand up` registers {} once it is.", described.name)
         }
-        Err(crate::turnout::Trouble::Refused(said)) => println!("Not registered with turnout: {said}"),
+        Err(crate::turnout::Trouble::Refused(said)) => step!("Not registered with turnout: {said}"),
     }
 }
 
@@ -578,7 +584,7 @@ fn record_in_rigger(name: &str, shape: Option<&str>, root: &Path) {
     let profile = match crate::rigger::profile() {
         Ok(profile) => profile,
         Err(reason) if reason.contains("not installed") => return,
-        Err(reason) => return println!("Not recorded in rigger: {reason}"),
+        Err(reason) => return step!("Not recorded in rigger: {reason}"),
     };
     if !root.join(".git").exists() {
         // Inside somebody's checkout: a directory of their repository, not
@@ -588,23 +594,23 @@ fn record_in_rigger(name: &str, shape: Option<&str>, root: &Path) {
     if !profile.holds(root) {
         let roots: Vec<String> = profile.roots.iter().map(|r| r.display().to_string()).collect();
         let at = if roots.is_empty() { "no directory".to_string() } else { roots.join(", ") };
-        return println!(
+        return step!(
             "Not recorded in rigger: the line's repositories are in {at}, and this one is not - `rigger project add {}` records it.",
             root.display()
         );
     }
     if let Ok(Some(known)) = crate::rigger::project_for(root) {
-        return println!("rigger knows it as {known} already.");
+        return step!("rigger knows it as {known} already.");
     }
     match crate::rigger::record(root, name, shape, &profile) {
         Ok(recorded) => {
             let hub = recorded.hub.map(|h| format!(", its hub at {}", h.display())).unwrap_or_default();
-            println!("Recorded in rigger as {name}{hub}.");
+            step!("Recorded in rigger as {name}{hub}.");
             for missed in recorded.missed {
-                println!("  Not written - {missed}");
+                step!("  Not written - {missed}");
             }
         }
-        Err(reason) => println!("Not recorded in rigger: {reason}"),
+        Err(reason) => step!("Not recorded in rigger: {reason}"),
     }
 }
 
@@ -623,12 +629,14 @@ fn refuse_what_cargo_generate_ignores(project: &ProjectArgs) -> Result<(), Box<d
     if named.is_empty() {
         return Ok(());
     }
-    Err(format!(
-        "{} {} nothing to a cargo-generate template, which asks with its own placeholders - answer them with `--define key=value`",
-        named.join(", "),
-        if named.len() == 1 { "means" } else { "mean" }
-    )
-    .into())
+    Err(Recipe::new(
+        format!(
+            "{} {} nothing to a cargo-generate template, which asks with its own placeholders",
+            named.join(", "),
+            if named.len() == 1 { "means" } else { "mean" }
+        ),
+        "answer them with `--define key=value`",
+    ))
 }
 
 /// `--define key=value`, each split once at the first `=`.
@@ -637,7 +645,7 @@ fn parse_defines(defines: &[String]) -> Result<Vec<(String, String)>, Box<dyn Er
         .iter()
         .map(|d| match d.split_once('=') {
             Some((key, value)) if !key.trim().is_empty() => Ok((key.trim().to_string(), value.to_string())),
-            _ => Err(format!("`--define {d}` is not `key=value`").into()),
+            _ => Err(Recipe::new(format!("`--define {d}` is not `key=value`"), "write it as `--define key=value`")),
         })
         .collect()
 }
@@ -687,18 +695,16 @@ fn run_hooks(hooks: &[Hook], root: &Path, in_a_repository: bool) -> Result<(), B
             continue;
         }
         let Some((program, rest)) = hook.run.split_first() else { continue };
-        print!("{}... ", hook.name);
-        use std::io::Write;
-        std::io::stdout().flush().ok();
+        step_part!("{}... ", hook.name);
 
         // A hook's own chatter would land in the middle of the line this
         // function is writing; what matters here is whether it worked.
         let dir = hook.dir.as_deref().map_or_else(|| root.to_path_buf(), |d| root.join(d));
         let outcome = Process::new(program).args(rest).current_dir(dir).output();
         match outcome {
-            Ok(out) if out.status.success() => println!("done"),
+            Ok(out) if out.status.success() => step!("done"),
             Ok(out) => {
-                println!("failed");
+                step!("failed");
                 if !hook.optional {
                     let stderr = String::from_utf8_lossy(&out.stderr);
                     return Err(format!("`{}` failed: {}", hook.run.join(" "), stderr.trim()).into());
@@ -707,108 +713,106 @@ fn run_hooks(hooks: &[Hook], root: &Path, in_a_repository: bool) -> Result<(), B
             Err(e) if hook.optional => {
                 // A missing tool is not a failed generation: the files are
                 // already on disk and the step is one command away.
-                println!("skipped ({e})");
+                step!("skipped ({e})");
             }
-            Err(e) => return Err(Box::new(e)),
+            Err(e) => return Err(crate::fail::could_not_start(program, e)),
         }
     }
     Ok(())
 }
 
 fn print_next_steps(name: &str, form: Form, project: &ProjectArgs, root: &Path, uncommitted: bool) {
-    println!("\nNext:");
+    step!("\nNext:");
     // The site is a project inside the repository; its commands run there.
     let workdir = if form == Form::Docs { root.join("docs") } else { root.to_path_buf() };
     // `Path::join` keeps a leading `./`, which reads as noise here.
     let workdir = workdir.strip_prefix(".").map(Path::to_path_buf).unwrap_or(workdir);
     if !workdir.as_os_str().is_empty() {
-        println!("  cd {}", workdir.display().to_string().replace('\\', "/"));
+        step!("  cd {}", workdir.display().to_string().replace('\\', "/"));
     }
     if uncommitted {
         // Started inside a repository lyrn did not start, so nothing was
         // staged or committed - the first commit is the owner's to make.
-        println!("  git add . && git commit -m \"feat: scaffold the project with lyrn\"");
+        step!("  git add . && git commit -m \"feat: scaffold the project with lyrn\"");
     }
     let args = project;
     match form {
         Form::Docs => {
             if args.no_hooks {
-                println!("  pnpm install");
+                step!("  pnpm install");
             }
-            println!("  pnpm dev");
+            step!("  pnpm dev");
             // Pages is off in a new repository, and the workflow's deploy job
             // fails until it is on; saying so here saves the first red run.
-            println!("\nTo publish: `lyrn repo` has GitHub build Pages from the site's workflow, then push to main.");
+            step!("\nTo publish: `lyrn repo` has GitHub build Pages from the site's workflow, then push to main.");
         }
         Form::Spa => {
             if args.no_hooks {
-                println!("  pnpm install");
+                step!("  pnpm install");
             }
-            println!("  pnpm dev");
+            step!("  pnpm dev");
         }
         Form::Cli => {
-            println!("  cargo run -- hello");
+            step!("  cargo run -- hello");
         }
         Form::Mono => {
             if args.no_hooks {
-                println!("  pnpm install");
+                step!("  pnpm install");
             }
             // The package is what ships, so building it is the first thing
             // worth seeing; the stand has nothing to render until it exists.
-            println!("  pnpm build");
+            step!("  pnpm build");
             if args.with.iter().any(|a| a == "stand") {
-                println!("  pnpm stand");
+                step!("  pnpm stand");
             }
         }
         Form::Workspace => {
             // Named, because a workspace has more than one binary target the
             // moment anyone adds a second crate, and `cargo run` then refuses.
-            println!("  cargo run --package {name} -- hello");
+            step!("  cargo run --package {name} -- hello");
         }
         Form::Desktop => {
             if args.no_hooks {
-                println!("  pnpm install");
+                step!("  pnpm install");
             }
-            println!("  pnpm tauri dev");
+            step!("  pnpm tauri dev");
         }
         Form::Service => {
-            println!("  docker compose -f deploy/compose.yml up -d db");
-            println!("  cargo run");
+            step!("  docker compose -f deploy/compose.yml up -d db");
+            step!("  cargo run");
         }
         Form::Plugin => {
             // The protocol test is what says the plugin is one, so it is the
             // first thing worth running - before the binary is put anywhere.
-            println!("  cargo test");
+            step!("  cargo test");
             if let Some(host) = &args.host {
-                println!("  cargo run -- --manifest    # what {host} will read");
+                step!("  cargo run -- --manifest    # what {host} will read");
             }
         }
         Form::TauriPlugin => {
             if args.no_hooks {
-                println!("  pnpm install");
+                step!("  pnpm install");
             }
             // Both halves, because a plugin whose halves disagree passes
             // either gate alone.
-            println!("  cargo test");
-            println!("  pnpm test");
+            step!("  cargo test");
+            step!("  pnpm test");
         }
     }
     // A block is the product's from the moment it lands, and nothing renders
     // it yet: saying where it is beats leaving it to be found.
     if args.with.iter().any(|w| w.starts_with(blocks::PREFIX)) {
-        println!(
-            "\nThe blocks are in components/blocks, the product's own from here: render them where they belong. `lyrn add` takes more of dowel's registry."
-        );
+        step!("\nThe blocks are in components/blocks, the product's own from here: render them where they belong. `lyrn add` takes more of dowel's registry.");
     }
     // A documentation site is added to a repository that is already there;
     // anything else is new, and GitHub has not heard of it.
     if form != Form::Docs {
-        println!("\nThen `lyrn repo` puts it on GitHub, kept the way the project says.");
+        step!("\nThen `lyrn repo` puts it on GitHub, kept the way the project says.");
     }
     // The stand is described already; which server it goes on is the
     // machine's to say, once.
     if form == Form::Service {
-        println!("Its stand goes up through turnout with `lyrn stand up --server NAME`.");
+        step!("Its stand goes up through turnout with `lyrn stand up --server NAME`.");
     }
     // A program goes out through the owner's tap and bucket as well, and
     // they list it only when told to: the README's `brew install` finds
@@ -816,23 +820,23 @@ fn print_next_steps(name: &str, form: Form, project: &ProjectArgs, root: &Path, 
     if matches!(form, Form::Cli | Form::Workspace) {
         let github = crate::commands::check::product::Product::read(&crate::commands::doctor::Repo::on_disk(root)).github;
         let owner = github.as_deref().and_then(|g| g.split('/').next()).unwrap_or("OWNER");
-        println!("Homebrew and Scoop install it once {owner}/homebrew-tap and {owner}/scoop-bucket list it in packages.json.");
+        step!("Homebrew and Scoop install it once {owner}/homebrew-tap and {owner}/scoop-bucket list it in packages.json.");
     }
 }
 
 /// What to do next with a project from a cargo-generate template: go there,
 /// and build it if it is a Cargo project - which is all lyrn knows about it.
 fn print_cargo_next_steps(plan: &Plan, root: &Path, uncommitted: bool) {
-    println!("\nNext:");
+    step!("\nNext:");
     let workdir = root.strip_prefix(".").map(Path::to_path_buf).unwrap_or_else(|_| root.to_path_buf());
     if !workdir.as_os_str().is_empty() {
-        println!("  cd {}", workdir.display().to_string().replace('\\', "/"));
+        step!("  cd {}", workdir.display().to_string().replace('\\', "/"));
     }
     if uncommitted {
-        println!("  git add . && git commit -m \"feat: scaffold the project with lyrn\"");
+        step!("  git add . && git commit -m \"feat: scaffold the project with lyrn\"");
     }
     if plan.files.iter().any(|f| f.path == Path::new("Cargo.toml")) {
-        println!("  cargo build");
+        step!("  cargo build");
     }
 }
 

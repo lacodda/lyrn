@@ -18,6 +18,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::fail::Recipe;
 use crate::generate::{self, Body, TemplateFile};
 use crate::model::{Form, Hook, TemplateManifest};
 use crate::render;
@@ -239,11 +240,10 @@ pub fn for_host(form: Form, host: Option<&crate::host::Host>) -> Result<Template
                 native.form
             )
             .into()),
-            Kind::CargoGenerate(_) => Err(format!(
-                "`{}` stands in for the {form} form, but it is a cargo-generate template - rename it, and use it with `--template`",
-                dir.display()
-            )
-            .into()),
+            Kind::CargoGenerate(_) => Err(Recipe::new(
+                format!("`{}` stands in for the {form} form, but it is a cargo-generate template", dir.display()),
+                "rename it, and use it with `--template`",
+            )),
         };
     }
     Ok(builtin_for(form, host))
@@ -341,17 +341,20 @@ pub fn resolve(spec: &str) -> Result<Template, Box<dyn Error>> {
     match parse_spec(spec)? {
         Spec::Path(dir) => {
             if !dir.is_dir() {
-                return Err(format!("`{}` is not a directory", dir.display()).into());
+                return Err(Recipe::new(
+                    format!("`{}` is not a directory", dir.display()),
+                    "check the path given to `--template`",
+                ));
             }
             load_dir(&dir, Origin::Path(dir.clone()))
         }
         Spec::Local(name) => {
-            let base = local_templates_dir().ok_or("there is no home directory to find ~/.lyrn/templates in; set LYRN_HOME")?;
+            let base = local_templates_dir().ok_or_else(|| Recipe::new("there is no home directory to find ~/.lyrn/templates in", "set LYRN_HOME"))?;
             let dir = base.join(&name);
             if !dir.is_dir() {
-                let mut message = format!("there is no template `{name}` in `{}`", base.display());
+                let message = format!("there is no template `{name}` in `{}`", base.display());
                 if name.parse::<Form>().is_ok() {
-                    message.push_str(&format!(" - the built-in form is `--form {name}`"));
+                    return Err(Recipe::new(message, format!("the built-in form is `--form {name}`")));
                 }
                 return Err(message.into());
             }
@@ -390,9 +393,9 @@ fn load_native(dir: &Path) -> Result<Native, Box<dyn Error>> {
         require_version(required)?;
     }
     let form = manifest.form.ok_or_else(|| {
-        format!(
-            "`{}` names no `form`: a template is a version of one of lyrn's forms (see `lyrn forms`)",
-            manifest_path.display()
+        Recipe::new(
+            format!("`{}` names no `form`: a template is a version of one of lyrn's forms", manifest_path.display()),
+            "see `lyrn forms`",
         )
     })?;
 
@@ -496,7 +499,7 @@ fn is_executable(_metadata: &fs::Metadata) -> bool {
 }
 
 /// Refuse a template that needs a newer lyrn than this one.
-fn require_version(required: &str) -> Result<(), String> {
+fn require_version(required: &str) -> Result<(), Box<dyn Error>> {
     let parse = |v: &str| -> Option<(u64, u64, u64)> {
         let mut parts = v.trim().trim_start_matches('v').split('.');
         let major = parts.next()?.parse().ok()?;
@@ -507,9 +510,9 @@ fn require_version(required: &str) -> Result<(), String> {
     let wanted = parse(required).ok_or_else(|| format!("`lyrn = \"{required}\"` is not a version like `2.9.0`"))?;
     let running = parse(env!("CARGO_PKG_VERSION")).expect("the crate's own version parses");
     if running < wanted {
-        return Err(format!(
-            "the template needs lyrn {required} or newer, and this is {}; update lyrn",
-            env!("CARGO_PKG_VERSION")
+        return Err(Recipe::new(
+            format!("the template needs lyrn {required} or newer, and this is {}", env!("CARGO_PKG_VERSION")),
+            "update lyrn",
         ));
     }
     Ok(())
@@ -884,7 +887,7 @@ mod tests {
     fn a_newer_lyrn_is_asked_for_by_version() {
         assert!(require_version("2.0").is_ok());
         assert!(require_version(env!("CARGO_PKG_VERSION")).is_ok());
-        assert!(require_version("999.0.0").unwrap_err().contains("999.0.0"));
+        assert!(require_version("999.0.0").unwrap_err().to_string().contains("999.0.0"));
         assert!(require_version("soon").is_err());
     }
 

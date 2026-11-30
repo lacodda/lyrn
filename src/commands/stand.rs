@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::cli::StandCommand;
+use crate::fail::Recipe;
 use crate::turnout::{self, Described, Registered, Stand, Target, Trouble};
 
 /// The workflow that builds and starts the image in CI.
@@ -39,7 +40,7 @@ pub fn run(command: StandCommand) -> Result<(), Box<dyn Error>> {
 fn root(path: Option<PathBuf>) -> Result<PathBuf, Box<dyn Error>> {
     let root = path.unwrap_or_else(|| PathBuf::from("."));
     if !root.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn stand` works on a repository", root.display()).into());
+        return Err(crate::fail::not_a_directory(&root, "stand"));
     }
     Ok(root)
 }
@@ -47,22 +48,27 @@ fn root(path: Option<PathBuf>) -> Result<PathBuf, Box<dyn Error>> {
 /// The project's description and its stand.
 fn described(root: &Path) -> Result<(Described, Stand), Box<dyn Error>> {
     let described = Described::read(root)?.ok_or_else(|| {
-        format!(
-            "no {} here: a stand is described in it - its port, what runs it, how its health is asked; the service form writes one",
-            turnout::FILE
+        Recipe::new(
+            format!(
+                "no {} here: a stand is described in it - its port, what runs it, how its health is asked",
+                turnout::FILE
+            ),
+            "write one, or start from the service form, which writes it: `lyrn new <name> --form service`",
         )
     })?;
-    let stand = described
-        .stand
-        .clone()
-        .ok_or_else(|| format!("{} describes no stand: its `stand` says the port and what runs it", turnout::FILE))?;
+    let stand = described.stand.clone().ok_or_else(|| {
+        Recipe::new(
+            format!("{} describes no stand", turnout::FILE),
+            "add a `stand` that says the port and what runs it",
+        )
+    })?;
     Ok((described, stand))
 }
 
 /// turnout's refusal, with what to do when it is not there at all.
 fn told(trouble: Trouble) -> Box<dyn Error> {
     match trouble {
-        Trouble::Missing => "turnout is not installed here, and a stand goes up through it - https://lacodda.github.io/turnout/".into(),
+        Trouble::Missing => Recipe::new("turnout is not installed here, and a stand goes up through it", crate::fail::install("turnout")),
         Trouble::Refused(said) => said.into(),
     }
 }
@@ -89,7 +95,7 @@ fn up(root: &Path, server: Option<&str>, dir: Option<&str>) -> Result<(), Box<dy
         .into());
     }
     let address = target.url.or(target.address).unwrap_or_default();
-    println!("\n{name} is up on {}: {address}", target.server);
+    step!("\n{name} is up on {}: {address}", target.server);
     Ok(())
 }
 
@@ -111,7 +117,7 @@ fn bind(name: &str, target: &Target) -> Result<(), Box<dyn Error>> {
 
 /// One line of what was done or found, under its subject.
 fn say(subject: &str, line: &str) {
-    println!("✓ {subject:<9} {line}");
+    say!("✓ {subject:<9} {line}");
 }
 
 /// The target of the app's that `server` names - the only one when it names
@@ -123,12 +129,12 @@ fn pick(targets: &[Target], server: Option<&str>, name: &str) -> Result<Option<T
         [one] => Ok(Some((*one).clone())),
         many => {
             let named: Vec<String> = many.iter().map(|t| format!("{} (on {})", t.name, t.server)).collect();
-            let how = if server.is_some() {
-                "turnout names it"
+            let what = format!("turnout has {} targets for {name}: {}", many.len(), named.join(", "));
+            if server.is_some() {
+                Err(format!("{what} - turnout names it").into())
             } else {
-                "name the server with --server"
-            };
-            Err(format!("turnout has {} targets for {name}: {} - {how}", many.len(), named.join(", ")).into())
+                Err(Recipe::new(what, "name the server with `--server`"))
+            }
         }
     }
 }
@@ -146,22 +152,24 @@ fn route(described: &Described, stand: &Stand, server: Option<&str>, dir: Option
         None => {
             let Some(server) = server else {
                 let known: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
-                let known = if known.is_empty() {
-                    "it knows none yet - `turnout server add` adds one".to_string()
+                let (known, then) = if known.is_empty() {
+                    (
+                        "it knows none yet".to_string(),
+                        "add a server with `turnout server add`, then make one with `lyrn stand up --server NAME`",
+                    )
                 } else {
-                    format!("it knows {}", known.join(", "))
+                    (format!("it knows {}", known.join(", ")), "make one with `lyrn stand up --server NAME`")
                 };
-                return Err(format!("turnout has no stand for {name} yet: `lyrn stand up --server NAME` makes one - {known}").into());
+                return Err(Recipe::new(format!("turnout has no stand for {name} yet - {known}"), then));
             };
             (make_target(described, stand, server, dir, &servers)?, true)
         }
     };
     if !made && dir.is_some_and(|d| d != target.dir) {
-        return Err(format!(
-            "the stand is in {} already; --dir only says where the first one goes - `turnout path edit {}` moves it",
-            target.dir, target.path
-        )
-        .into());
+        return Err(Recipe::new(
+            format!("the stand is in {} already; --dir only says where the first one goes", target.dir),
+            format!("move it with `turnout path edit {}`", target.path),
+        ));
     }
     let on = servers.iter().find(|s| s.name == target.server);
     if let Some(shell) = on.and_then(|s| s.shell.as_deref()).filter(|shell| *shell != "posix") {
@@ -188,11 +196,13 @@ fn make_target(described: &Described, stand: &Stand, server: &str, dir: Option<&
     let name = &described.name;
     let Some(found) = servers.iter().find(|s| s.name == server) else {
         let known: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
-        return Err(format!(
-            "turnout has no server `{server}` - it knows {}; `turnout server add {server}` adds it",
-            if known.is_empty() { "none".to_string() } else { known.join(", ") }
-        )
-        .into());
+        return Err(Recipe::new(
+            format!(
+                "turnout has no server `{server}` - it knows {}",
+                if known.is_empty() { "none".to_string() } else { known.join(", ") }
+            ),
+            format!("add it with `turnout server add {server}`"),
+        ));
     };
     let host = found
         .host()
@@ -206,11 +216,10 @@ fn make_target(described: &Described, stand: &Stand, server: &str, dir: Option<&
     let places = turnout::places().map_err(told)?;
     match places.iter().find(|p| p.name == place) {
         Some(existing) if existing.dir != dir => {
-            return Err(format!(
-                "turnout has a path `{place}` in {} already - `--dir {}` deploys there",
-                existing.dir, existing.dir
-            )
-            .into());
+            return Err(Recipe::new(
+                format!("turnout has a path `{place}` in {} already", existing.dir),
+                format!("pass `--dir {}` to deploy there", existing.dir),
+            ));
         }
         Some(_) => {}
         None => {
@@ -340,16 +349,16 @@ fn standing(name: &str, server: Option<&str>) -> Result<Target, Box<dyn Error>> 
     let targets = turnout::targets().map_err(told)?;
     pick(&targets, server, name)?.ok_or_else(|| {
         let on = server.map(|s| format!(" on {s}")).unwrap_or_default();
-        format!("{name} has no stand{on} yet: `lyrn stand up --server NAME` puts it up").into()
+        Recipe::new(format!("{name} has no stand{on} yet"), "put it up with `lyrn stand up --server NAME`")
     })
 }
 
 fn seed(root: &Path, server: Option<&str>) -> Result<(), Box<dyn Error>> {
     let (described, stand) = described(root)?;
     let seed = stand.seed.clone().ok_or_else(|| {
-        format!(
-            "{} gives the stand no seed - the service form writes one with `--with demo`, whose rows say they are a demonstration",
-            turnout::FILE
+        Recipe::new(
+            format!("{} gives the stand no seed", turnout::FILE),
+            "write one, or start a service with `--with demo`, whose rows say they are a demonstration",
         )
     })?;
     let target = standing(&described.name, server)?;
@@ -360,7 +369,7 @@ fn seed(root: &Path, server: Option<&str>) -> Result<(), Box<dyn Error>> {
         return Err(format!("the seed did not run on {}: what it printed above says why", target.server).into());
     }
     let Some(health) = &stand.health else {
-        println!("\nSeeded; {} gives no health to ask whether it took.", turnout::FILE);
+        step!("\nSeeded; {} gives no health to ask whether it took.", turnout::FILE);
         return Ok(());
     };
     let address = target
@@ -396,10 +405,12 @@ fn ask_until_it_answers(url: &str, wait: Duration) -> Result<String, Box<dyn Err
 
 fn image(root: &Path, server: Option<&str>) -> Result<(), Box<dyn Error>> {
     let (described, stand) = described(root)?;
-    let image = stand
-        .image
-        .clone()
-        .ok_or_else(|| format!("{} says nothing builds the stand's image: its `stand.image` is that command", turnout::FILE))?;
+    let image = stand.image.clone().ok_or_else(|| {
+        Recipe::new(
+            format!("{} says nothing builds the stand's image", turnout::FILE),
+            "set `stand.image` to the command that builds it",
+        )
+    })?;
     let target = standing(&described.name, server)?;
     // A directory beside the stand's: the build gets the same machine and
     // the same image cache, and the stand keeps running what it runs.
@@ -424,7 +435,7 @@ fn image(root: &Path, server: Option<&str>) -> Result<(), Box<dyn Error>> {
         )
         .into());
     }
-    println!("\nThe image of HEAD builds on {}; the stand still runs what it ran.", target.server);
+    step!("\nThe image of HEAD builds on {}; the stand still runs what it ran.", target.server);
     Ok(())
 }
 
@@ -445,23 +456,34 @@ struct Run {
 fn image_in_ci(root: &Path) -> Result<(), Box<dyn Error>> {
     let workflow = root.join(".github").join("workflows").join(IMAGE_WORKFLOW);
     if !workflow.is_file() {
-        return Err(format!("no .github/workflows/{IMAGE_WORKFLOW} here: it is the build in CI - the service form writes it").into());
+        return Err(Recipe::new(
+            format!("no .github/workflows/{IMAGE_WORKFLOW} here: it is the build in CI"),
+            "take it from the service form, which writes it",
+        ));
     }
     let repo = crate::commands::check::product::Product::read(&crate::commands::doctor::Repo::on_disk(root))
         .github
-        .ok_or("no GitHub repository is named here: `origin` points at none")?;
-    let head = git(root, &["rev-parse", "HEAD"]).ok_or("this is not a repository with a commit")?;
+        .ok_or_else(|| {
+            Recipe::new(
+                "no GitHub repository is named here: `origin` points at none",
+                "add the remote with `git remote add origin <url>`",
+            )
+        })?;
+    let head = git(root, &["rev-parse", "HEAD"]).ok_or_else(|| Recipe::new("this is not a repository with a commit", "commit first"))?;
     let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"])
         .filter(|b| b != "HEAD")
-        .ok_or("HEAD is on no branch: the run is asked for a branch")?;
+        .ok_or_else(|| Recipe::new("HEAD is on no branch: the run is asked for a branch", "check out a branch"))?;
     let pushed = git(root, &["rev-parse", "@{upstream}"]);
     if pushed.as_deref() != Some(head.as_str()) {
-        return Err(format!("{branch} on GitHub is not HEAD: push first - the run builds what the branch is there").into());
+        return Err(Recipe::new(
+            format!("{branch} on GitHub is not HEAD"),
+            "push first: the run builds what the branch is there",
+        ));
     }
 
     let api = crate::github::Api::new()?;
     if !api.signed_in() {
-        return Err("no GitHub token at hand: GH_TOKEN, or `gh auth login`".into());
+        return Err(Recipe::new("no GitHub token at hand", "set GH_TOKEN, or run `gh auth login`"));
     }
     let runs = |api: &crate::github::Api| -> Result<Vec<Run>, Box<dyn Error>> {
         let found = api.get(&format!(
@@ -513,7 +535,7 @@ fn image_in_ci(root: &Path) -> Result<(), Box<dyn Error>> {
             continue;
         }
         return if conclusion == "success" {
-            println!("\nThe image of {short} builds and starts on both architectures: {url}");
+            step!("\nThe image of {short} builds and starts on both architectures: {url}");
             Ok(())
         } else {
             Err(format!("{IMAGE_WORKFLOW} ended {conclusion} for {short}: {url}").into())

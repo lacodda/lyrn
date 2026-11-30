@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{Origin, Template, load_dir};
+use crate::fail::{Recipe, could_not_start};
 
 /// Where repositories are cloned from.
 const GITHUB: &str = "https://github.com";
@@ -57,9 +58,12 @@ pub fn fetch(owner: &str, repo: &str, tag: &str) -> Result<Template, Box<dyn Err
     let commit = tags.iter().find(|t| t.name == tag).map(|t| t.commit.clone()).ok_or_else(|| {
         let newest: Vec<&str> = tags.iter().take(5).map(|t| t.name.as_str()).collect();
         if newest.is_empty() {
-            format!("`{name}` has no tags; a template is used at a tag, so its CI can be asked about exactly those files")
+            Recipe::new(
+                format!("`{name}` has no tags; a template is used at a tag, so its CI can be asked about exactly those files"),
+                "tag a commit of it whose CI passed",
+            )
         } else {
-            format!("`{name}` has no tag `{tag}` (its newest: {})", newest.join(", "))
+            format!("`{name}` has no tag `{tag}` (its newest: {})", newest.join(", ")).into()
         }
     })?;
 
@@ -70,12 +74,14 @@ pub fn fetch(owner: &str, repo: &str, tag: &str) -> Result<Template, Box<dyn Err
     clone(&url, tag, &dir)?;
     let cloned = git_output(&dir, &["rev-parse", "HEAD"])?;
     if cloned != commit {
-        return Err(format!(
-            "the tag `{tag}` of `{name}` moved while lyrn was reading it ({} became {}); nothing was generated - run again",
-            short(&commit),
-            short(&cloned)
-        )
-        .into());
+        return Err(Recipe::new(
+            format!(
+                "the tag `{tag}` of `{name}` moved while lyrn was reading it ({} became {}); nothing was generated",
+                short(&commit),
+                short(&cloned)
+            ),
+            "run again",
+        ));
     }
 
     // Read whole into memory here: the checkout is gone when this returns.
@@ -147,7 +153,7 @@ pub fn read_at(owner: &str, repo: &str, revisions: &[Revision<'_>]) -> Result<Ve
         .args(["clone", "--quiet", "--no-checkout", "--config", "core.autocrlf=false", &url])
         .arg(&dir)
         .output()
-        .map_err(|e| format!("lyrn reads templates from GitHub with git, which did not start: {e}"))?;
+        .map_err(|e| could_not_start("git", e))?;
     if !output.status.success() {
         return Err(format!("could not clone `{name}`: {}", String::from_utf8_lossy(&output.stderr).trim()).into());
     }
@@ -165,13 +171,15 @@ pub fn read_at(owner: &str, repo: &str, revisions: &[Revision<'_>]) -> Result<Ve
         if revision.held {
             let now = git_output(&dir, &["rev-parse", &format!("refs/tags/{}^{{commit}}", revision.tag)]).unwrap_or_default();
             if now != revision.commit {
-                return Err(format!(
-                    "the tag `{}` of `{name}` moved while lyrn was reading it ({} became {}); nothing was written - run again",
-                    revision.tag,
-                    short(revision.commit),
-                    short(&now)
-                )
-                .into());
+                return Err(Recipe::new(
+                    format!(
+                        "the tag `{}` of `{name}` moved while lyrn was reading it ({} became {}); nothing was written",
+                        revision.tag,
+                        short(revision.commit),
+                        short(&now)
+                    ),
+                    "run again",
+                ));
             }
         }
         git_output(&dir, &["-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", revision.commit])?;
@@ -207,7 +215,7 @@ fn remote_tags(url: &str, name: &str) -> Result<Vec<RemoteTag>, Box<dyn Error>> 
     let output = git()
         .args(["ls-remote", "--tags", "--sort=-version:refname", url])
         .output()
-        .map_err(|e| format!("lyrn reads templates from GitHub with git, which did not start: {e}"))?;
+        .map_err(|e| could_not_start("git", e))?;
     if !output.status.success() {
         return Err(format!("could not read `{name}` from GitHub: {}", String::from_utf8_lossy(&output.stderr).trim()).into());
     }
@@ -259,7 +267,8 @@ fn clone(url: &str, tag: &str, dir: &Path) -> Result<(), Box<dyn Error>> {
             url,
         ])
         .arg(dir)
-        .output()?;
+        .output()
+        .map_err(|e| could_not_start("git", e))?;
     if !output.status.success() {
         return Err(format!("could not clone `{url}` at `{tag}`: {}", String::from_utf8_lossy(&output.stderr).trim()).into());
     }
@@ -275,7 +284,7 @@ fn git() -> Process {
 }
 
 fn git_output(dir: &Path, args: &[&str]) -> Result<String, Box<dyn Error>> {
-    let output = git().args(args).current_dir(dir).output()?;
+    let output = git().args(args).current_dir(dir).output().map_err(|e| could_not_start("git", e))?;
     if !output.status.success() {
         return Err(format!("`git {}` failed: {}", args.join(" "), String::from_utf8_lossy(&output.stderr).trim()).into());
     }
@@ -296,7 +305,7 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    fn require(self, name: &str, tag: &str, commit: &str) -> Result<(), String> {
+    fn require(self, name: &str, tag: &str, commit: &str) -> Result<(), Box<dyn Error>> {
         // The way round a refusal is named, and it is not a flag: a template
         // nobody's CI has built can still be used, by someone who clones it
         // and so takes the files on their own judgement.
@@ -306,17 +315,23 @@ impl Verdict {
         );
         match self {
             Verdict::Green => Ok(()),
-            Verdict::NoCi => Err(format!(
-                "`{name}@{tag}` has no CI result on its commit {}; lyrn uses a template only once its own CI has generated and built it - {own_risk}",
-                short(commit)
+            Verdict::NoCi => Err(Recipe::new(
+                format!(
+                    "`{name}@{tag}` has no CI result on its commit {}; lyrn uses a template only once its own CI has generated and built it",
+                    short(commit)
+                ),
+                own_risk,
             )),
-            Verdict::Running(names) => Err(format!(
-                "the CI of `{name}@{tag}` is still running ({}); try again once it finishes",
-                names.join(", ")
+            Verdict::Running(names) => Err(Recipe::new(
+                format!("the CI of `{name}@{tag}` is still running ({})", names.join(", ")),
+                "try again once it finishes",
             )),
-            Verdict::Failed(names) => Err(format!(
-                "the CI of `{name}@{tag}` failed: {}; lyrn does not generate from a template whose CI is red - {own_risk}",
-                names.join(", ")
+            Verdict::Failed(names) => Err(Recipe::new(
+                format!(
+                    "the CI of `{name}@{tag}` failed: {}; lyrn does not generate from a template whose CI is red",
+                    names.join(", ")
+                ),
+                own_risk,
             )),
         }
     }
@@ -389,11 +404,16 @@ pub fn ci(name: &str, commit: &str) -> Result<Verdict, Box<dyn Error>> {
         }
         let spent = response.headers().get("x-ratelimit-remaining").is_some_and(|v| v == "0");
         Err(match status.as_u16() {
-            403 | 429 if spent => "GitHub's limit on anonymous questions is spent for the hour; `gh auth login` or GH_TOKEN lifts it".to_string(),
-            404 if token.is_none() => format!("GitHub does not show the CI of `{name}`; if it is private, `gh auth login` or GH_TOKEN lets lyrn ask"),
-            _ => format!("GitHub answered {status} when asked about the CI of `{name}`"),
-        }
-        .into())
+            403 | 429 if spent => Recipe::new(
+                "GitHub's limit on anonymous questions is spent for the hour",
+                "run `gh auth login` or set GH_TOKEN to lift it",
+            ),
+            404 if token.is_none() => Recipe::new(
+                format!("GitHub does not show the CI of `{name}`"),
+                "if it is private, run `gh auth login` or set GH_TOKEN so lyrn can ask",
+            ),
+            _ => format!("GitHub answered {status} when asked about the CI of `{name}`").into(),
+        })
     };
 
     let mut check_runs = Vec::new();
@@ -502,6 +522,7 @@ mod tests {
     #[test]
     fn a_refusal_names_the_way_round_it() {
         let err = Verdict::NoCi.require("someone/template-x", "v1", "0123456789abcdef").unwrap_err();
-        assert!(err.contains("--template ./template-x"), "{err}");
+        let recipe = crate::fail::recipe_of(err.as_ref()).unwrap_or_default();
+        assert!(recipe.contains("--template ./template-x"), "{recipe}");
     }
 }

@@ -8,6 +8,7 @@ use std::error::Error;
 use std::path::Path;
 use std::process::Command as Process;
 
+use crate::fail::Recipe;
 use crate::host;
 use crate::model::Form;
 
@@ -132,7 +133,10 @@ pub fn detect(root: &Path, facts: &Facts) -> Result<(Form, Option<&'static str>)
         if root.join("src").join("main.rs").is_file() || root.join("src").join("bin").is_dir() || cargo.contains_key("bin") {
             return Ok((Form::Cli, None));
         }
-        return Err("this is a library crate, and lyrn has no form for one on its own - pass `--form` if it is one of `lyrn forms`".into());
+        return Err(Recipe::new(
+            "this is a library crate, and lyrn has no form for one on its own",
+            "pass `--form` if it is one of `lyrn forms`",
+        ));
     }
     if facts.package.is_some() {
         if root.join("pnpm-workspace.yaml").is_file() && root.join("packages").is_dir() {
@@ -142,12 +146,13 @@ pub fn detect(root: &Path, facts: &Facts) -> Result<(Form, Option<&'static str>)
             return Ok((Form::Spa, None));
         }
     }
-    Err(format!(
-        "cannot tell what `{}` is - no lyrn.toml, Cargo.toml, or package.json on Vite - pass `--form` (one of: {})",
-        root.display(),
-        Form::ALL.iter().filter(|f| f.adoptable()).map(|f| f.as_str()).collect::<Vec<_>>().join(", ")
-    )
-    .into())
+    Err(Recipe::new(
+        format!("cannot tell what `{}` is - no lyrn.toml, Cargo.toml, or package.json on Vite", root.display()),
+        format!(
+            "pass `--form` (one of: {})",
+            Form::ALL.iter().filter(|f| f.adoptable()).map(|f| f.as_str()).collect::<Vec<_>>().join(", ")
+        ),
+    ))
 }
 
 /// Whether the repository has the file of the standard at `path`, under that

@@ -10,6 +10,10 @@ use crate::model::Form;
 #[derive(Parser)]
 #[command(name = "lyrn", version, about, propagate_version = true)]
 pub struct Cli {
+    /// Say only what was asked for and what went wrong: no steps of the run, no advice after it
+    #[arg(short, long, global = true)]
+    pub quiet: bool,
+
     #[command(subcommand)]
     pub command: Command,
 }

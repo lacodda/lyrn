@@ -10,6 +10,7 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use crate::cli::AdrCommand;
+use crate::fail::Recipe;
 use crate::naming;
 use crate::repo::{self, DecisionLog};
 
@@ -22,25 +23,26 @@ pub fn run(command: AdrCommand) -> Result<(), Box<dyn Error>> {
 fn new(title: &str, path: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     let root = path.unwrap_or_else(|| PathBuf::from("."));
     if !root.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn adr new` writes into a repository's log", root.display()).into());
+        return Err(crate::fail::not_a_directory(&root, "adr new"));
     }
     let title = naming::one_line(title);
     let slug = naming::slug(&title);
     if slug.is_empty() {
-        return Err(format!("`{title}` leaves nothing for a file's name: write the title in English").into());
+        return Err(Recipe::new(format!("`{title}` leaves nothing for a file's name"), "write the title in English"));
     }
-    let log = repo::decision_log(&root).ok_or("this repository keeps no decisions in docs/adr/ - `lyrn adopt` starts the log")?;
+    let log =
+        repo::decision_log(&root).ok_or_else(|| Recipe::new("this repository keeps no decisions in docs/adr/", "run `lyrn adopt`, which starts the log"))?;
 
     let number = format!("{:04}", log.next_number());
     let name = format!("{number}-{slug}.md");
     let file = root.join(log.dir).join(&name);
     let date = jiff::Timestamp::now().strftime("%Y-%m-%d");
     std::fs::write(&file, record(&number, &title, &date.to_string())).map_err(|e| format!("{}: {e}", file.display()))?;
-    println!("Wrote {}/{name}.", log.dir);
+    say!("Wrote {}/{name}.", log.dir);
 
     match list_it(&root, &log, &number, &name, &title)? {
-        true => println!("Listed it in {}/README.md.", log.dir),
-        false => println!("Its index has no table of decisions to add it to: {}/README.md is left as it was.", log.dir),
+        true => step!("Listed it in {}/README.md.", log.dir),
+        false => step!("Its index has no table of decisions to add it to: {}/README.md is left as it was.", log.dir),
     }
     Ok(())
 }

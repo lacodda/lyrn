@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 use crate::cli::AddArgs;
+use crate::fail::Recipe;
 use crate::templates::dowel::{Catalogue, Item, Kind, Places};
 
 pub fn run(args: AddArgs) -> Result<(), Box<dyn Error>> {
@@ -27,9 +28,9 @@ pub fn run(args: AddArgs) -> Result<(), Box<dyn Error>> {
         None => std::env::current_dir()?,
     };
     let frontend = frontend_of(&start).ok_or_else(|| {
-        format!(
-            "no components.json in {} or above it - `lyrn add` copies dowel into a project drawn with dowel: the spa and desktop forms, or a service's frontend/",
-            start.display()
+        Recipe::new(
+            format!("no components.json in {} or above it", start.display()),
+            "run `lyrn add` in a project drawn with dowel (the spa and desktop forms, or a service's frontend/), or pass its `--path`",
         )
     })?;
     let places = Places::read(&std::fs::read_to_string(frontend.join("components.json"))?)?;
@@ -48,7 +49,7 @@ pub fn run(args: AddArgs) -> Result<(), Box<dyn Error>> {
             }
         })
         .unwrap_or_else(|| frontend.clone());
-    print!("{}", added.report(&shown));
+    say_part!("{}", added.report(&shown));
 
     let missing = added.missing_packages(&frontend)?;
     if !missing.is_empty() {
@@ -96,7 +97,10 @@ struct Added {
 fn add(frontend: &Path, places: &Places, catalogue: &Catalogue, names: &[String]) -> Result<Added, Box<dyn Error>> {
     for name in names {
         if let Some(short) = name.strip_prefix(crate::commands::new::blocks::PREFIX) {
-            return Err(format!("`{name}` is how `lyrn new --with` names a block; in the registry it is `{short}-screen`").into());
+            return Err(Recipe::new(
+                format!("`{name}` is how `lyrn new --with` names a block"),
+                format!("ask for `{short}-screen`, which is what the registry calls it"),
+            ));
         }
     }
     let items = catalogue.closure(names)?;
@@ -110,11 +114,10 @@ fn add(frontend: &Path, places: &Places, catalogue: &Catalogue, names: &[String]
             }
             Kind::Bundle => {}
             Kind::Other(kind) => {
-                return Err(format!(
-                    "`{}` is a {kind} item, which comes with dowel-ui itself rather than as a copy - the theme is `@import 'dowel-ui/theme.css'`",
-                    item.name
-                )
-                .into());
+                return Err(Recipe::new(
+                    format!("`{}` is a {kind} item, which comes with dowel-ui itself rather than as a copy", item.name),
+                    "import the theme with `@import 'dowel-ui/theme.css'`",
+                ));
             }
         }
     }
@@ -192,7 +195,7 @@ fn package_name(spec: &str) -> &str {
 /// or the command to run, where pnpm cannot.
 fn install(frontend: &Path, missing: &[String]) {
     let command = format!("pnpm add {}", missing.join(" "));
-    println!("\nThe copies import what package.json does not list: {command}");
+    step!("\nThe copies import what package.json does not list: {command}");
     // `cmd /c` on Windows, where pnpm is a `.cmd` a bare spawn does not find.
     let mut process = if cfg!(windows) {
         let mut p = Process::new("cmd");
@@ -204,13 +207,13 @@ fn install(frontend: &Path, missing: &[String]) {
         p
     };
     match process.args(missing).current_dir(frontend).output() {
-        Ok(out) if out.status.success() => println!("Added to package.json."),
-        Ok(out) => println!(
+        Ok(out) if out.status.success() => step!("Added to package.json."),
+        Ok(out) => warn!(
             "pnpm could not add them: {} - run `{command}` in {}",
             String::from_utf8_lossy(&out.stderr).trim(),
             frontend.display()
         ),
-        Err(_) => println!("pnpm is not installed here - run `{command}` in {} once it is", frontend.display()),
+        Err(_) => warn!("pnpm is not installed here - run `{command}` in {} once it is", frontend.display()),
     }
 }
 

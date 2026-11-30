@@ -7,6 +7,7 @@
 //! would not have - except `target/` and `node_modules/`, the build and the
 //! install CI keeps in its own caches too.
 
+use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
@@ -34,7 +35,7 @@ fn cache_root() -> PathBuf {
 }
 
 /// The commit `head` checked out clean in `work`, and the path of it.
-pub fn prepare(root: &Path, work: &Path, head: &str, origin: Option<&str>) -> Result<PathBuf, String> {
+pub fn prepare(root: &Path, work: &Path, head: &str, origin: Option<&str>) -> Result<PathBuf, Box<dyn Error>> {
     let checkout = work.join("checkout");
     if checkout.join(".git").exists() && git(&checkout, &["cat-file", "-e", &format!("{head}^{{commit}}")]).is_err() {
         // A copy whose shared objects went missing - the repository moved -
@@ -60,17 +61,17 @@ pub fn prepare(root: &Path, work: &Path, head: &str, origin: Option<&str>) -> Re
     Ok(checkout)
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+fn git(dir: &Path, args: &[&str]) -> Result<String, Box<dyn Error>> {
     let out = Process::new("git")
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
-        .map_err(|e| format!("git did not start: {e}"))?;
+        .map_err(|e| crate::fail::could_not_start("git", e))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(format!("`git {}` failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()))
+        Err(format!("`git {}` failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()).into())
     }
 }
 

@@ -41,8 +41,17 @@ fn every_command_the_docs_reference_exists_in_the_cli() {
             continue;
         }
         let stem = path.file_stem().unwrap().to_string_lossy().to_string();
+        // A command's page is titled for it, the way `lyrn docs check` reads
+        // the reference; a page with another title - what every command does
+        // with its output - is about the program as a whole.
+        let text = fs::read_to_string(&path).unwrap();
+        let title = text.lines().find_map(|l| l.strip_prefix("title:")).map(str::trim).unwrap_or_default();
+        let Some(command) = title.strip_prefix("lyrn ") else {
+            continue;
+        };
+        assert_eq!(command, stem, "docs/reference/{stem}.md is titled for `lyrn {command}`");
         assert!(
-            help.contains(&stem),
+            help.lines().any(|l| l.split_whitespace().next() == Some(command)),
             "docs/reference/{stem}.md documents `lyrn {stem}`, which the CLI does not have"
         );
     }

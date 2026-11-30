@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cli::TemplateCommand;
 use crate::commands::new;
+use crate::fail::Recipe;
 use crate::generate::{self, Plan, PlannedFile};
 use crate::model::{AddonManifest, Context, Form};
 use crate::template::{self, FILES_DIR, Kind, Origin, VARIABLES};
@@ -52,7 +53,7 @@ fn check(dir: &Path) -> Result<(), Box<dyn Error>> {
             } else {
                 format!("add-ons: {}", everything.join(", "))
             };
-            println!(
+            say!(
                 "`{}` is a lyrn template of the {} form: {} files, {addons}.",
                 dir.display(),
                 native.form,
@@ -60,7 +61,7 @@ fn check(dir: &Path) -> Result<(), Box<dyn Error>> {
             );
         }
         Kind::CargoGenerate(_) => {
-            println!("`{}` is a cargo-generate template lyrn can read.", dir.display());
+            say!("`{}` is a cargo-generate template lyrn can read.", dir.display());
         }
     }
     Ok(())
@@ -84,12 +85,14 @@ fn sample_context(form: Form) -> Context {
 fn export(form: Form, root: &Path, repo: Option<&str>) -> Result<(), Box<dyn Error>> {
     if let Some(earlier) = Exported::read(root)? {
         if earlier.form != form {
-            return Err(format!(
-                "`{}` is a template of the {} form; writing the {form} form over it would make it another template - export into a new directory",
-                root.display(),
-                earlier.form
-            )
-            .into());
+            return Err(Recipe::new(
+                format!(
+                    "`{}` is a template of the {} form; writing the {form} form over it would make it another template",
+                    root.display(),
+                    earlier.form
+                ),
+                "export into a new directory",
+            ));
         }
         follow::require_clean(root)?;
         let repo = repo
@@ -98,7 +101,7 @@ fn export(form: Form, root: &Path, repo: Option<&str>) -> Result<(), Box<dyn Err
             .unwrap_or_else(|| new::repo(&dir_name(root, form), None));
         let over = Over::plan(form, root, &repo)?;
         over.write(root)?;
-        println!(
+        step!(
             "Wrote the {form} form of lyrn {} over the template in `{}`: {}.",
             env!("CARGO_PKG_VERSION"),
             root.display(),
@@ -110,11 +113,11 @@ fn export(form: Form, root: &Path, repo: Option<&str>) -> Result<(), Box<dyn Err
     let repo = new::repo(&dir_name(root, form), repo);
     let plan = export_plan(form, &repo)?;
     generate::write(&plan, root)?;
-    println!("Wrote the {form} form as a template in `{}` ({} files).", root.display(), plan.files.len());
-    println!("\nNext:");
-    println!("  lyrn template check {}", root.display().to_string().replace('\\', "/"));
-    println!("  push it to {repo}, tag it once its CI is green, and use it:");
-    println!("  lyrn new my-app --template {repo}@v1.0.0");
+    step!("Wrote the {form} form as a template in `{}` ({} files).", root.display(), plan.files.len());
+    step!("\nNext:");
+    step!("  lyrn template check {}", root.display().to_string().replace('\\', "/"));
+    step!("  push it to {repo}, tag it once its CI is green, and use it:");
+    step!("  lyrn new my-app --template {repo}@v1.0.0");
     Ok(())
 }
 

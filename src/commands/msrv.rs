@@ -10,7 +10,6 @@
 //! the question the `msrv` job asks: `cargo check --all-targets`.
 
 use std::error::Error;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 use std::time::Instant;
@@ -19,6 +18,7 @@ use regex::Regex;
 
 use crate::cli::PathArgs;
 use crate::commands::doctor::{Repo, newline_of};
+use crate::fail::Recipe;
 
 /// A Rust release as `rust-version` states it: `1.88`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -158,15 +158,18 @@ fn section_of(table: &toml::Table) -> &'static str {
 pub fn run(args: PathArgs) -> Result<(), Box<dyn Error>> {
     let path = args.path.unwrap_or_else(|| PathBuf::from("."));
     if !path.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn msrv` measures a Rust project", path.display()).into());
+        return Err(crate::fail::not_a_directory(&path, "msrv"));
     }
     let repo = Repo::read(&path);
     let roots = build_roots(&repo.root)?;
     if roots.is_empty() {
-        return Err(format!("`{}` has no Cargo.toml - `lyrn msrv` measures a Rust project", repo.root.display()).into());
+        return Err(Recipe::new(
+            format!("`{}` has no Cargo.toml", repo.root.display()),
+            "run `lyrn msrv` in a Rust project, or name its directory: `lyrn msrv <PATH>`",
+        ));
     }
-    let stable = rustc_version("stable").ok_or("cannot ask rustup for the stable toolchain - `lyrn msrv` builds with rustup's toolchains")?;
-    println!("lyrn msrv: {}, stable {stable}", repo.root.display());
+    let stable = rustc_version("stable").ok_or_else(|| Recipe::new("cannot ask rustup for the stable toolchain", crate::fail::install("rustup")))?;
+    say!("lyrn msrv: {}, stable {stable}", repo.root.display());
 
     let installed_before = toolchains();
     let mut installed_here: Vec<Version> = Vec::new();
@@ -191,7 +194,7 @@ pub fn run(args: PathArgs) -> Result<(), Box<dyn Error>> {
         .map(|v| v.to_string())
         .collect();
     if !removed.is_empty() {
-        println!("\nremoved the toolchains installed to measure: {}", removed.join(", "));
+        step!("\nremoved the toolchains installed to measure: {}", removed.join(", "));
     }
     result
 }
@@ -289,15 +292,14 @@ fn measure(
         .flatten()
         .and_then(|v| Version::parse(&v));
 
-    println!("\n{manifest_name}");
-    println!("  declared   {}", declared.map_or("nothing".to_string(), |v| v.to_string()));
-    println!("  floor      {} - {}", floor.version, floor.because);
+    say!("\n{manifest_name}");
+    say!("  declared   {}", declared.map_or("nothing".to_string(), |v| v.to_string()));
+    say!("  floor      {} - {}", floor.version, floor.because);
     if floor.version > stable {
-        return Err(format!(
-            "{manifest_name}: the floor {} is above stable {stable} - update the toolchain first (`rustup update stable`)",
-            floor.version
-        )
-        .into());
+        return Err(Recipe::new(
+            format!("{manifest_name}: the floor {} is above stable {stable}", floor.version),
+            "update the toolchain first: `rustup update stable`",
+        ));
     }
     let candidates: Vec<Version> = (floor.version.minor..=stable.minor).map(|minor| Version { major: 1, minor }).collect();
 
@@ -307,19 +309,18 @@ fn measure(
         // The newest is the stable toolchain the machine already has.
         let toolchain = if version == stable { "stable".to_string() } else { version.to_string() };
         if version != stable && !installed_before.contains(&version) && !installed_here.contains(&version) {
-            print!("  install    {version} ... ");
-            std::io::stdout().flush().ok();
+            step_part!("  install    {version} ... ");
             let out = Process::new("rustup")
                 .args(["toolchain", "install", &version.to_string(), "--profile", "minimal", "--no-self-update"])
-                .output()?;
+                .output()
+                .map_err(|e| crate::fail::could_not_start("rustup", e))?;
             if !out.status.success() {
                 return Err(format!("rustup could not install {version}: {}", last_error(&out.stderr)).into());
             }
             installed_here.push(version);
-            println!("done");
+            step!("done");
         }
-        print!("  check      {version} ... ");
-        std::io::stdout().flush().ok();
+        say_part!("  check      {version} ... ");
         let started = Instant::now();
         // The `msrv` job's question. `--ignore-rust-version`, because the
         // number being measured would otherwise answer it: cargo refuses a
@@ -330,13 +331,14 @@ fn measure(
             .current_dir(&dir)
             .env("RUSTUP_TOOLCHAIN", &toolchain)
             .env("CARGO_TARGET_DIR", target.path())
-            .output()?;
+            .output()
+            .map_err(|e| crate::fail::could_not_start("cargo", e))?;
         let took = started.elapsed().as_secs();
         if out.status.success() {
-            println!("builds, {took}s");
+            say!("builds, {took}s");
         } else {
             let error = last_error(&out.stderr);
-            println!("does not build, {took}s: {error}");
+            say!("does not build, {took}s: {error}");
             failure = Some((version, error));
         }
         Ok(out.status.success())
@@ -353,13 +355,13 @@ fn measure(
         .to_string()
         .replace('\\', "/");
     if declared == Some(found) {
-        println!("  measured   {found}, as declared - {shown} is left as it is");
+        say!("  measured   {found}, as declared - {shown} is left as it is");
         return Ok(Some(found));
     }
     let current = std::fs::read_to_string(&written_to)?;
     std::fs::write(&written_to, with_rust_version(&current, section, found))?;
     let was = declared.map_or("none".to_string(), |v| v.to_string());
-    println!("  measured   {found} - rust-version {was} → {found} in {shown} [{section}]");
+    say!("  measured   {found} - rust-version {was} → {found} in {shown} [{section}]");
     Ok(Some(found))
 }
 

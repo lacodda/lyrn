@@ -15,6 +15,7 @@ use std::process::Command as Process;
 use std::time::{Duration, Instant};
 
 use super::{Exported, Over};
+use crate::fail::Recipe;
 use crate::template::{FILES_DIR, github};
 
 /// How often the CI is asked about while it runs.
@@ -28,10 +29,10 @@ pub fn run(paths: &[PathBuf], dry_run: bool) -> Result<(), Box<dyn Error>> {
     let mut failed = Vec::new();
     for (i, path) in paths.iter().enumerate() {
         if i > 0 {
-            println!();
+            say!();
         }
         if let Err(error) = follow(path, dry_run) {
-            eprintln!("`{}`: {error}", path.display());
+            aside!("`{}`: {error}", path.display());
             failed.push(path.display().to_string());
         }
     }
@@ -49,15 +50,19 @@ pub fn run(paths: &[PathBuf], dry_run: bool) -> Result<(), Box<dyn Error>> {
 
 fn follow(root: &Path, dry_run: bool) -> Result<(), Box<dyn Error>> {
     let Some(earlier) = Exported::read(root)? else {
-        return Err("it holds no template.toml: follow a template `lyrn template export` wrote".into());
+        return Err(Recipe::new("it holds no template.toml", "follow a template `lyrn template export` wrote"));
     };
     if !is_top_level(root) {
-        return Err("it is not the top of a git repository: a template is followed by its commits and tags".into());
+        return Err(Recipe::new(
+            "it is not the top of a git repository: a template is followed by its commits and tags",
+            "name the directory at the top of the template's repository",
+        ));
     }
     require_clean(root)?;
     git(root, &["pull", "--ff-only", "--quiet"]).map_err(|e| format!("could not bring it level with its upstream: {e}"))?;
     git(root, &["fetch", "--tags", "--quiet"]).map_err(|e| format!("could not read its tags: {e}"))?;
-    let url = git(root, &["remote", "get-url", "origin"]).map_err(|_| "it has no `origin` to push to")?;
+    let url =
+        git(root, &["remote", "get-url", "origin"]).map_err(|_| Recipe::new("it has no `origin` to push to", "add one with `git remote add origin <url>`"))?;
     let slug = github::slug_of(url.trim()).ok_or_else(|| format!("its origin `{}` is not a GitHub repository, whose CI lyrn asks about", url.trim()))?;
 
     let version = env!("CARGO_PKG_VERSION");
@@ -66,7 +71,7 @@ fn follow(root: &Path, dry_run: bool) -> Result<(), Box<dyn Error>> {
     let recorded = earlier.lyrn.clone().unwrap_or_default();
     let standard_now = crate::template::builtin_manifest(form).standard;
     if !material(&over, root, &recorded) {
-        println!("{slug}: the {form} form of lyrn {version} writes nothing the template does not have - nothing to follow.");
+        say!("{slug}: the {form} form of lyrn {version} writes nothing the template does not have - nothing to follow.");
         return Ok(());
     }
 
@@ -80,14 +85,14 @@ fn follow(root: &Path, dry_run: bool) -> Result<(), Box<dyn Error>> {
     } else {
         format!("lyrn {recorded}")
     };
-    println!("{slug}: the {form} form, from {from} to {version}, {standards}: {}", over.counts());
+    say!("{slug}: the {form} form, from {from} to {version}, {standards}: {}", over.counts());
     for (word, paths) in [("changed", &over.changed), ("added", &over.added), ("removed", &over.removed)] {
         for path in paths {
-            println!("  {:8} {}", word, posix(path));
+            say!("  {:8} {}", word, posix(path));
         }
     }
     if dry_run {
-        println!("Nothing was written.");
+        say!("Nothing was written.");
         return Ok(());
     }
 
@@ -98,16 +103,20 @@ fn follow(root: &Path, dry_run: bool) -> Result<(), Box<dyn Error>> {
     git(root, &["commit", "--quiet", "-m", &subject, "-m", &body])?;
     git(root, &["push", "--quiet", "origin", "HEAD"]).map_err(|e| format!("the commit is made here, but the push failed: {e}"))?;
     let commit = git(root, &["rev-parse", "HEAD"])?.trim().to_string();
-    println!("Pushed {} to {slug}: {subject}", github::short(&commit));
+    step!("Pushed {} to {slug}: {subject}", github::short(&commit));
 
     wait_for_ci(&slug, &commit)?;
     let tag = next_tag(&git(root, &["tag", "--list"])?);
     let message = format!("{tag}: the {form} form of lyrn {version}");
     git(root, &["tag", "--annotate", &tag, "-m", &message, &commit])?;
-    git(root, &["push", "--quiet", "origin", &format!("refs/tags/{tag}")])
-        .map_err(|e| format!("the tag {tag} is made here, but the push failed: {e} - `git push origin {tag}` once it can"))?;
-    println!("Tagged {slug}@{tag} on {}, whose CI passed:", github::short(&commit));
-    println!("  lyrn new my-app --template {slug}@{tag}");
+    git(root, &["push", "--quiet", "origin", &format!("refs/tags/{tag}")]).map_err(|e| {
+        Recipe::new(
+            format!("the tag {tag} is made here, but the push failed: {e}"),
+            format!("`git push origin {tag}` once it can"),
+        )
+    })?;
+    say!("Tagged {slug}@{tag} on {}, whose CI passed:", github::short(&commit));
+    step!("  lyrn new my-app --template {slug}@{tag}");
     Ok(())
 }
 
@@ -139,35 +148,37 @@ fn wait_for_ci(slug: &str, commit: &str) -> Result<(), Box<dyn Error>> {
     loop {
         match github::ci(slug, commit)? {
             github::Verdict::Green => {
-                println!("The CI of {} passed.", github::short(commit));
+                step!("The CI of {} passed.", github::short(commit));
                 return Ok(());
             }
             github::Verdict::Failed(names) => {
-                return Err(format!(
-                    "the CI of {slug} at {} failed: {}; nothing was tagged - mend the form in lyrn, and follow again with the lyrn that has it",
-                    github::short(commit),
-                    names.join(", ")
-                )
-                .into());
+                return Err(Recipe::new(
+                    format!("the CI of {slug} at {} failed: {}; nothing was tagged", github::short(commit), names.join(", ")),
+                    "mend the form in lyrn, and follow again with the lyrn that has it",
+                ));
             }
             github::Verdict::NoCi if started.elapsed() > NO_CI_FOR => {
-                return Err(format!(
-                    "no CI ran on {} in five minutes; nothing was tagged - a template is used only at a tag whose CI passed",
-                    github::short(commit)
-                )
-                .into());
+                return Err(Recipe::new(
+                    format!(
+                        "no CI ran on {} in five minutes; nothing was tagged - a template is used only at a tag whose CI passed",
+                        github::short(commit)
+                    ),
+                    "give the repository a workflow that runs on push, then follow again",
+                ));
             }
             github::Verdict::Running(names) if started.elapsed() > RUNNING_FOR => {
-                return Err(format!(
-                    "the CI of {} has run for an hour ({}); nothing was tagged - once it passes, `git tag -a` the commit and push the tag",
-                    github::short(commit),
-                    names.join(", ")
-                )
-                .into());
+                return Err(Recipe::new(
+                    format!(
+                        "the CI of {} has run for an hour ({}); nothing was tagged",
+                        github::short(commit),
+                        names.join(", ")
+                    ),
+                    "once it passes, `git tag -a` the commit and push the tag",
+                ));
             }
             _ => {
                 if !said {
-                    println!("Waiting for the CI of {}...", github::short(commit));
+                    step!("Waiting for the CI of {}...", github::short(commit));
                     said = true;
                 }
                 std::thread::sleep(POLL);
@@ -204,11 +215,13 @@ pub(crate) fn require_clean(root: &Path) -> Result<(), Box<dyn Error>> {
         let status = git(root, &["status", "--porcelain"])?;
         if !status.trim().is_empty() {
             let files: Vec<&str> = status.lines().map(|l| l.get(3..).unwrap_or(l)).collect();
-            return Err(format!(
-                "nothing was written: it has changes not yet committed, which the export would write over - commit or stash them first:\n  {}",
-                files.join("\n  ")
-            )
-            .into());
+            return Err(Recipe::new(
+                format!(
+                    "nothing was written: it has changes not yet committed, which the export would write over:\n  {}",
+                    files.join("\n  ")
+                ),
+                "commit or stash them first",
+            ));
         }
     }
     Ok(())
@@ -222,18 +235,18 @@ fn is_top_level(root: &Path) -> bool {
     resolve(Path::new(top.trim())) == resolve(root)
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+fn git(root: &Path, args: &[&str]) -> Result<String, Box<dyn Error>> {
     let out = Process::new("git")
         .args(args)
         .current_dir(root)
         // A push nobody is there to give a password to would hang the run.
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
-        .map_err(|e| format!("cannot run git: {e}"))?;
+        .map_err(|e| crate::fail::could_not_start("git", e))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string().into())
     }
 }
 

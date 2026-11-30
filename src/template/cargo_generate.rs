@@ -26,6 +26,7 @@ use serde::Deserialize;
 
 use super::glob::Patterns;
 use super::{DiskFile, body_of, read_tree};
+use crate::fail::Recipe;
 use crate::generate::{self, Body, GenerateError, Plan, PlannedFile};
 use crate::model::Hook;
 
@@ -125,21 +126,25 @@ pub fn load(dir: &Path) -> Result<CargoTemplate, Box<dyn Error>> {
         .map(|(stage, _)| stage.clone())
         .collect();
     if !hooks.is_empty() {
-        return Err(format!(
-            "the template runs Rhai hooks ({}), which lyrn does not run; without them it would generate a different project than cargo-generate does - use `cargo generate` for it",
-            hooks.join(", ")
-        )
-        .into());
+        return Err(Recipe::new(
+            format!(
+                "the template runs Rhai hooks ({}), which lyrn does not run; without them it would generate a different project than cargo-generate does",
+                hooks.join(", ")
+            ),
+            "use `cargo generate` for it",
+        ));
     }
     if !config.template.sub_templates.is_empty() {
-        return Err(format!(
-            "the template holds sub-templates ({}); name the one you want by its directory: `--template <path>/<sub-template>`",
-            config.template.sub_templates.join(", ")
-        )
-        .into());
+        return Err(Recipe::new(
+            format!("the template holds sub-templates ({})", config.template.sub_templates.join(", ")),
+            "name the one you want by its directory: `--template <path>/<sub-template>`",
+        ));
     }
     if !config.template.include.is_empty() && !config.template.exclude.is_empty() {
-        return Err("`cargo-generate.toml` sets both `include` and `exclude`; cargo-generate takes one or the other".into());
+        return Err(Recipe::new(
+            "`cargo-generate.toml` sets both `include` and `exclude`; cargo-generate takes one or the other",
+            "keep one of them in `cargo-generate.toml`",
+        ));
     }
     // Checked now rather than on first use, so a broken pattern is a broken
     // template rather than a surprise halfway through generating.
@@ -385,11 +390,10 @@ fn answer(key: &str, placeholder: &Placeholder, answers: &Answers) -> Result<Val
 }
 
 fn missing(key: &str, placeholder: &Placeholder) -> Box<dyn Error> {
-    format!(
-        "the template asks \"{}\" and there is nobody at a terminal to answer; pass `--define {key}=<value>`",
-        placeholder.prompt
+    Recipe::new(
+        format!("the template asks \"{}\" and there is nobody at a terminal to answer", placeholder.prompt),
+        format!("pass `--define {key}=<value>`"),
     )
-    .into()
 }
 
 /// Whether a `[conditional]` expression holds - read by Liquid itself, so the
@@ -416,7 +420,7 @@ fn render_gracefully(parser: &liquid::Parser, path: &str, text: &str, globals: &
         Err(e) => {
             let reason = e.to_string();
             let first = reason.lines().find(|l| !l.trim().is_empty()).unwrap_or("it does not render");
-            eprintln!("warning: `{path}` is kept as it is: {}", first.trim());
+            warn!("`{path}` is kept as it is: {}", first.trim());
             text.to_string()
         }
     }

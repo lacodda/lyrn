@@ -22,6 +22,7 @@ use crate::cli::ReadmeCommand;
 use crate::commands::check::commands::binary;
 use crate::commands::check::product::Product;
 use crate::commands::doctor::Repo;
+use crate::fail::Recipe;
 
 const FILE: &str = "README.md";
 
@@ -34,14 +35,14 @@ pub fn run(command: ReadmeCommand) -> Result<bool, Box<dyn Error>> {
 fn snap(path: Option<PathBuf>, check: bool) -> Result<bool, Box<dyn Error>> {
     let root = path.unwrap_or_else(|| PathBuf::from("."));
     if !root.is_dir() {
-        return Err(format!("`{}` is not a directory - `lyrn readme snap` reads a repository's README", root.display()).into());
+        return Err(crate::fail::not_a_directory(&root, "readme snap"));
     }
     let repo = Repo::read(&root);
     let file = repo.root.join(FILE);
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{FILE}: {e}"))?;
     let blocks = blocks_in(&text)?;
     if blocks.is_empty() {
-        println!("{FILE} marks no transcript: `<!-- snap -->` on the line above a console block asks for one.");
+        say!("{FILE} marks no transcript: `<!-- snap -->` on the line above a console block asks for one.");
         return Ok(true);
     }
 
@@ -66,19 +67,19 @@ fn snap(path: Option<PathBuf>, check: bool) -> Result<bool, Box<dyn Error>> {
     stale.reverse();
 
     if stale.is_empty() {
-        println!("{FILE}: {} as the build prints them.", plural(blocks.len()));
+        say!("{FILE}: {} as the build prints them.", plural(blocks.len()));
         return Ok(true);
     }
     if check {
-        println!("{FILE}: {} of {} no longer what the build prints:", stale.len(), plural(blocks.len()));
-        println!("{}", diffy::create_patch(&text.replace("\r\n", "\n"), &taken.replace("\r\n", "\n")));
-        println!("`lyrn readme snap` takes them again.");
+        say!("{FILE}: {} of {} no longer what the build prints:", stale.len(), plural(blocks.len()));
+        say!("{}", diffy::create_patch(&text.replace("\r\n", "\n"), &taken.replace("\r\n", "\n")));
+        say!("`lyrn readme snap` takes them again.");
         return Ok(false);
     }
     std::fs::write(&file, taken).map_err(|e| format!("{FILE}: {e}"))?;
-    println!("{FILE}: took {} again, {} changed:", plural(blocks.len()), stale.len());
+    say!("{FILE}: took {} again, {} changed:", plural(blocks.len()), stale.len());
     for command in stale {
-        println!("  $ {command}");
+        say!("  $ {command}");
     }
     Ok(true)
 }
@@ -164,7 +165,8 @@ struct Session<'a> {
 
 impl<'a> Session<'a> {
     fn new(repo: &Repo, scratch: &'a Path) -> Result<Session<'a>, Box<dyn Error>> {
-        let bash = crate::commands::ci::shell::bash().ok_or("a transcript runs in bash, and no bash is installed here (Git for Windows brings one)")?;
+        let bash = crate::commands::ci::shell::bash()
+            .ok_or_else(|| Recipe::new("a transcript runs in bash, and no bash is installed here", crate::fail::install("bash")))?;
         let product = Product::read(repo);
         let mut dirs: Vec<PathBuf> = Vec::new();
         for (manifest, bin) in product.programs() {
@@ -182,7 +184,7 @@ impl<'a> Session<'a> {
             .args(["--noprofile", "--norc", "-c", "pwd"])
             .current_dir(scratch)
             .output()
-            .map_err(|e| format!("bash did not start: {e}"))?;
+            .map_err(|e| crate::fail::could_not_start(&bash, e))?;
         let named = String::from_utf8_lossy(&named.stdout).trim().to_string();
         Ok(Session {
             bash,
@@ -198,7 +200,7 @@ impl<'a> Session<'a> {
         let keep = block.keep.as_deref().map(Regex::new).transpose()?;
         let mut out = String::new();
         for command in &block.commands {
-            println!("$ {command}");
+            step!("$ {command}");
             let printed = self.run(command)?;
             out.push_str(&format!("$ {command}\n"));
             for line in clean(&printed, &self.spellings).lines() {
@@ -229,7 +231,7 @@ impl<'a> Session<'a> {
             .env("LYRN_TURNOUT", "lyrn-snap-has-no-turnout")
             .stdin(std::process::Stdio::null())
             .output()
-            .map_err(|e| format!("bash did not start: {e}"))?;
+            .map_err(|e| crate::fail::could_not_start(&self.bash, e))?;
         let printed = String::from_utf8_lossy(&out.stdout).into_owned();
         if !out.status.success() {
             let shown = clean(&printed, &self.spellings);

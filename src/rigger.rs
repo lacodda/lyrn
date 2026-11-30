@@ -14,6 +14,8 @@ use std::process::Command as Process;
 
 use serde_json::Value;
 
+use crate::fail::Recipe;
+
 /// The program asked: `rigger`, unless `LYRN_RIGGER` names another - which
 /// only the tests should, to stand a record of their own in for yours.
 fn program() -> OsString {
@@ -47,11 +49,14 @@ pub type Line = (Vec<(String, PathBuf)>, Vec<Skipped>);
 
 /// Every repository of the line, by name, and the projects passed over.
 pub fn line() -> Result<Line, Box<dyn Error>> {
-    let json = ask(&["--json", "project", "list"]).map_err(|reason| {
+    let json = ask(&["--json", "project", "list"]).map_err(|reason| -> Box<dyn Error> {
         if reason.contains("not installed") {
-            "`--all` reads your projects from rigger's record, and rigger is not installed here - name the repositories instead".to_string()
+            Recipe::new(
+                "`--all` reads your projects from rigger's record, and rigger is not installed here",
+                format!("{}, or name the repositories instead", crate::fail::install("rigger")),
+            )
         } else {
-            reason
+            reason.into()
         }
     })?;
     parse_line(&json)

@@ -186,8 +186,8 @@ fn installed(release: &Release, tag: &str, forge: &dyn Forge) -> Outcome {
     let machine = furca_release::Local {
         output: furca_release::Output::Stderr,
     };
-    let mut say = |line: &str| eprintln!("  install  {line}");
-    let checks = match release.install_check(tag, dir.path(), forge, &machine, &mut say) {
+    let mut tell = |line: &str| aside!("  install  {line}");
+    let checks = match release.install_check(tag, dir.path(), forge, &machine, &mut tell) {
         Ok(checks) => checks,
         Err(error) => return Outcome::Found(vec![Finding::fail(format!("{tag}: {error}"))]),
     };
