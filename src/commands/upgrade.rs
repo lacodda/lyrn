@@ -33,10 +33,13 @@ use std::process::Command as Process;
 
 use crate::cli::{IdentityArgs, UpgradeArgs};
 use crate::commands::doctor::changelog::is_release;
+use crate::commands::doctor::summary;
 use crate::commands::new::{Wanted, build_context};
+use crate::fail::Recipe;
 use crate::generate::{self, Plan};
 use crate::host;
 use crate::model::Form;
+use crate::out;
 use crate::repo::{Facts, already_there, origin_repo};
 use crate::standard::{self, Revision};
 use crate::template::{self, Kind, Origin, Spec, github};
@@ -49,11 +52,10 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
     let root = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
     let facts = Facts::read(&root)?;
     if !facts.has_lyrn_toml {
-        return Err(format!(
-            "`{}` has no lyrn.toml, so nothing says which standard it is on - `lyrn adopt` makes it a lyrn project first",
-            root.display()
-        )
-        .into());
+        return Err(Recipe::new(
+            format!("`{}` has no lyrn.toml, so nothing says which standard it is on", root.display()),
+            "`lyrn adopt` makes it a lyrn project first",
+        ));
     }
     let stamp = Stamp::read(&root)?;
     let sides = if stamp.source == "lyrn" {
@@ -73,48 +75,54 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
     let Some(sides) = sides else { return Ok(true) };
 
     let steps = plan(&root, &sides.old, &sides.new, &sides.from, &sides.to)?;
-    println!("{}\n", sides.heading);
+    // What a dry run was asked for is what the upgrade would do; a real run
+    // says it as it goes, and `--quiet` keeps only a place left for a hand.
+    let kind = if args.dry_run { out::Kind::Answer } else { out::Kind::Step };
+    let tell = |text: &dyn std::fmt::Display| out::line(kind, text);
+    tell(&format_args!("{}\n", sides.heading));
     for line in &sides.before {
-        println!("{line}");
+        tell(line);
     }
     if !sides.crossed.is_empty() {
-        println!("What the standard changed since:");
+        tell(&"What the standard changed since:");
         for revision in &sides.crossed {
-            println!("  {}", revision.version);
+            tell(&format_args!("  {}", revision.version));
             for change in &revision.changes {
-                println!("    - {change}");
+                tell(&format_args!("    - {change}"));
             }
         }
-        println!();
+        tell(&"");
     }
 
     let touched: Vec<&Step> = steps.iter().filter(|s| s.writes()).collect();
-    print!("{}", summary(&steps));
+    out::part(kind, &summary(&steps));
 
     let in_git = inside_a_work_tree(&root);
     if in_git {
         let dirty = uncommitted(&root, &touched)?;
         if !dirty.is_empty() {
-            return Err(format!(
-                "nothing was written: the upgrade changes files with changes of your own not yet committed - commit or stash them first:\n  {}",
-                dirty.join("\n  ")
-            )
-            .into());
+            return Err(Recipe::new(
+                format!(
+                    "nothing was written: the upgrade changes files with changes of your own not yet committed:\n  {}",
+                    dirty.join("\n  ")
+                ),
+                "commit or stash them first, then run it again",
+            ));
         }
     }
 
     let interactive = !args.assume_yes && std::io::stdin().is_terminal();
     if args.dry_run || interactive {
         for step in &touched {
-            print!("\n{}", step.diff());
+            out::part(kind, &format_args!("\n{}", step.diff()));
         }
     }
     if args.dry_run {
-        println!("\nNothing was written.");
+        say!("\nNothing was written.");
         return Ok(true);
     }
     if interactive && !touched.is_empty() && !confirm("Write them?")? {
-        println!("Nothing was written.");
+        step!("Nothing was written.");
         return Ok(true);
     }
 
@@ -127,7 +135,7 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
     let paths: Vec<String> = touched.iter().map(|s| posix(&s.path)).collect();
     if !conflicted.is_empty() {
         let places: usize = conflicted.iter().map(|s| if let Action::Conflict(n) = s.action { n } else { 0 }).sum();
-        println!(
+        say!(
             "\n{} {} a hand: {places} {} marked `<<<<<<< yours` ... `>>>>>>> {}`, where the repository and {} both changed the same lines.",
             conflicted.len(),
             if conflicted.len() == 1 { "file needs" } else { "files need" },
@@ -135,13 +143,13 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
             sides.to,
             sides.whose,
         );
-        println!("Resolve them, then commit the upgrade:");
-        println!("  git add {}", paths.join(" "));
-        println!("  git commit -m \"{subject}\"");
+        say!("Resolve them, then commit the upgrade:");
+        say!("  git add {}", paths.join(" "));
+        say!("  git commit -m \"{subject}\"");
         return Ok(false);
     }
     if !in_git {
-        println!(
+        step!(
             "\nWrote {}; `{}` is not a git repository, so nothing was committed.",
             plural(touched.len()),
             root.display()
@@ -149,8 +157,8 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
         return Ok(true);
     }
     commit(&root, &paths, subject, &sides.body)?;
-    println!("\nCommitted: {subject}");
-    println!("  git show --stat    # what the upgrade changed");
+    step!("\nCommitted: {subject}");
+    step!("  git show --stat    # what the upgrade changed");
     Ok(true)
 }
 
@@ -183,15 +191,14 @@ fn builtin_sides(root: &Path, facts: &Facts, stamp: &Stamp) -> Result<Option<Sid
     let to = standard::current();
     match standard::order(&stamp.standard, &to) {
         std::cmp::Ordering::Equal => {
-            println!("`{}` is on the standard {to}, the newest this lyrn writes: nothing to do.", root.display());
+            step!("`{}` is on the standard {to}, the newest this lyrn writes: nothing to do.", root.display());
             return Ok(None);
         }
         std::cmp::Ordering::Greater => {
-            return Err(format!(
-                "lyrn.toml says the standard {}, newer than {to}, which this lyrn writes - update lyrn first",
-                stamp.standard
-            )
-            .into());
+            return Err(Recipe::new(
+                format!("lyrn.toml says the standard {}, newer than {to}, which this lyrn writes", stamp.standard),
+                "update lyrn first: the installer, `cargo install lyrn` or `npm install -g lyrn`",
+            ));
         }
         std::cmp::Ordering::Less => {}
     }
@@ -234,14 +241,17 @@ fn builtin_sides(root: &Path, facts: &Facts, stamp: &Stamp) -> Result<Option<Sid
 fn template_sides(root: &Path, facts: &Facts, stamp: &Stamp, owner: &str, repo: &str, tag: &str) -> Result<Option<Sides>, Box<dyn Error>> {
     let name = format!("{owner}/{repo}");
     if stamp.revision.is_empty() {
-        return Err(format!("lyrn.toml names the template {name}@{tag} and no `[template] revision`, so nothing says which commit to merge from").into());
+        return Err(Recipe::new(
+            format!("lyrn.toml names the template {name}@{tag} and no `[template] revision`, so nothing says which commit to merge from"),
+            "write the commit the project was generated from as `revision` under `[template]` in lyrn.toml",
+        ));
     }
     let newest = github::newest_green_after(owner, repo, tag)?;
     let passed_over: Vec<String> = newest.passed_over.iter().map(|p| format!("  {} passed over: {}", p.tag, p.why)).collect();
     let Some(next) = newest.tag else {
-        println!("`{}` is on {name}@{tag}; no newer tag of it passed its CI: nothing to do.", root.display());
+        step!("`{}` is on {name}@{tag}; no newer tag of it passed its CI: nothing to do.", root.display());
         for line in &passed_over {
-            println!("{line}");
+            step!("{line}");
         }
         return Ok(None);
     };
@@ -562,7 +572,13 @@ fn plan(root: &Path, old: &Plan, new: &Plan, from: &str, to: &str) -> Result<Vec
                     continue;
                 }
                 let base = base.unwrap_or_default();
-                let merged = merge(&base, &ours, &theirs, from, to);
+                let mut merged = merge(&base, &ours, &theirs, from, to);
+                // The standard's list of the jobs a tag waits for names the
+                // standard's jobs; the repository's own came through the
+                // merge beside them, and the list has to name them too.
+                if merged.conflicts == 0 && path == Path::new(summary::FILE) {
+                    merged.text = summary::wait_for_every_job(&merged.text);
+                }
                 if merged.conflicts > 0 {
                     steps.push(step(Action::Conflict(merged.conflicts), &ours, Some(merged.text)));
                 } else if merged.text == ours {
@@ -1007,6 +1023,28 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    /// kasl-server's case: the standard's summary job names the standard's
+    /// jobs, the repository added `frontend`, and the merged file has to wait
+    /// for it too - else the tag's one check passes with the frontend red.
+    #[test]
+    fn the_summary_job_waits_for_the_repository_s_own_jobs_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let job = |id: &str| format!("  {id}:\n    runs-on: ubuntu-latest\n    steps: []\n");
+        let base = format!("on: push\njobs:\n{}{}", job("check"), job("msrv"));
+        let theirs = format!("{base}  ci:\n    if: always()\n    needs:\n      - check\n      - msrv\n    runs-on: ubuntu-latest\n");
+        let ours = format!("on: push\njobs:\n{}{}{}", job("check"), job("frontend"), job("msrv"));
+        std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
+        std::fs::write(root.join(summary::FILE), &ours).unwrap();
+
+        let steps = plan(root, &planned(&[(summary::FILE, &base)]), &planned(&[(summary::FILE, &theirs)]), "a", "b").unwrap();
+        let step = steps.iter().find(|s| s.path == Path::new(summary::FILE)).unwrap();
+        assert_eq!(step.action, Action::Merge);
+        let after = step.after.as_deref().unwrap();
+        assert!(after.contains("  frontend:\n"), "the repository's job is kept:\n{after}");
+        assert_eq!(summary::unwaited(after), Some(Vec::new()), "the summary waits for every job:\n{after}");
     }
 
     #[test]

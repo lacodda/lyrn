@@ -63,6 +63,11 @@ merge. A header of the repository's own, the same one its `cliff.toml` names, is
 that pair already and is left alone. A file checked out with `\r\n` line ends is
 merged on its lines and written back with them.
 
+The `ci` job that ends `ci.yml` - the one check a release tag waits for - comes
+out of the merge waiting for every other job of the file, the repository's own
+included: the standard's list names only the jobs the standard writes, and a
+`frontend` it did not write would otherwise go unwaited for.
+
 ## Where both changed the same lines
 
 The file gets the markers git uses, with the three versions named:
