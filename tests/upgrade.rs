@@ -260,7 +260,7 @@ fn a_repository_without_lyrn_toml_is_sent_to_adopt() {
     let (report, passed) = machine.upgrade(dir.path(), &["--yes"]);
     assert!(!passed);
     assert!(
-        report.contains("has no lyrn.toml, so nothing says which standard it is on - `lyrn adopt` makes it a lyrn project first"),
+        report.contains("has no lyrn.toml, so nothing says which standard it is on\n  → `lyrn adopt` makes it a lyrn project first"),
         "{report}"
     );
 }
