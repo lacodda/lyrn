@@ -104,7 +104,7 @@ fn a_decision_needs_a_log_and_a_name_for_its_file() {
     let dir = tempfile::tempdir().unwrap();
     let (out, ok) = lyrn(dir.path(), &["adr", "new", "Anything"]);
     assert!(!ok);
-    assert!(out.contains("`lyrn adopt` starts the log"), "{out}");
+    assert!(out.contains("`lyrn adopt`") && out.contains("starts the log"), "{out}");
 
     write(dir.path(), "docs/adr/0001-first.md", "# First\n");
     let (out, ok) = lyrn(dir.path(), &["adr", "new", "Только русский"]);

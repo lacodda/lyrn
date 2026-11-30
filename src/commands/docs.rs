@@ -101,6 +101,17 @@ fn reference(command: Option<&str>, path: Option<PathBuf>) -> Result<(), Box<dyn
             write_page(&repo.root, &file, &command_page(&mut help, bin, &name, &globals))?;
             wrote += 1;
         }
+        // The flags left out of every command's page are said once, on a
+        // page of their own - unless a page of the reference says them
+        // already - so what `ref` writes passes `docs check` as it is.
+        let unsaid: Vec<&String> = globals.iter().filter(|flag| !reference_names(&repo.root.join(&dir), flag)).collect();
+        if command.is_none() && !unsaid.is_empty() {
+            let file = format!("{dir}/options.md");
+            if !repo.root.join(&file).exists() {
+                write_page(&repo.root, &file, &options_page(&help, bin))?;
+                wrote += 1;
+            }
+        }
     }
     match command {
         Some(command) if wrote == 0 => Err(crate::fail::Recipe::boxed(
@@ -113,6 +124,28 @@ fn reference(command: Option<&str>, path: Option<PathBuf>) -> Result<(), Box<dyn
         }
         _ => Ok(()),
     }
+}
+
+/// Whether a page of the reference names a flag, as `docs check` reads it.
+fn reference_names(dir: &Path, flag: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.filter_map(Result::ok).any(|entry| {
+        let path = entry.path();
+        path.extension().is_some_and(|e| e == "md" || e == "mdx") && std::fs::read_to_string(&path).is_ok_and(|text| mentions_flag(&text, flag))
+    })
+}
+
+/// The page of the flags the program takes before any command. Titled for
+/// what it is rather than as `<bin> <command>`, which the reference keeps for
+/// commands.
+fn options_page(help: &Help, bin: &str) -> String {
+    let text = help.text(&[]).unwrap_or_default();
+    let mut page = format!(
+        "---\ntitle: Options every command takes\ndescription: {}\n---\n\n```console\n$ {bin} [OPTIONS] <COMMAND>\n```\n\nThey are given before the command; one every command takes can come after it too.\n",
+        naming::json_string(&format!("The flags {bin} takes before any command."))
+    );
+    page.push_str(&tables(&text, &[]));
+    page
 }
 
 /// A command's page, from its help and its subcommands'. The flags the

@@ -33,6 +33,10 @@ page already there is never written over: a page someone has written is worth mo
 than a first draft. The draft says what the command is; why it exists and what
 comes back from it are still for a person to write.
 
+A flag the program takes before any command - a global `--quiet` - is in every
+command's help and on none of their pages: with no command named, `ref` writes
+it once, on `options.md`, unless a page of the reference names it already.
+
 ## lyrn docs guide, lyrn docs concept
 
 Start a page: a guide walks through doing something, a concept says what something
@@ -69,7 +73,9 @@ lyrn docs check: ~/lyrn, the site in docs/
   and every command has a page, or is named on one.
 - **flags** goes further: every option of a command and of its subcommands is
   named on that command's page, and every subcommand is. A guide that mentions a
-  flag does not count: the page is where it is looked for.
+  flag does not count: the page is where it is looked for. A flag the program
+  takes before any command is named once, on any page of the reference, rather
+  than on every command's.
 - **pages**: every page has a title, and warns without a description. A reference
   page titled for a command is for one the program has: a command that was
   renamed leaves a page behind, and nothing else would notice.
