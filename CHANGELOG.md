@@ -8,6 +8,36 @@ last release, which follow [Conventional Commits](https://www.conventionalcommit
 $ git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
 ```
 
+## 🎉 [2.23.0] - 2026-11-30
+
+### ✨ Features
+
+- Hold the program's own flags to one page of the reference
+- Hold the ci job to every job of ci.yml
+- Print the script that completes lyrn in a shell
+- Give the commands that read a repository --json
+- Print for a person, a pipe and a script
+
+### 📐 Standard
+
+- Take the line's standard 2026.11.6
+
+### 📖 Documentation
+
+- Take the transcripts again from the build
+
+### 🛠️ Bug Fixes
+
+- Write the program's own flags a page when ref leaves them off
+- Name the recipe's constructor for the box it returns
+- Read the letter of a string's escape as the escape's
+- Let the ci job wait for the repository's own jobs too
+
+### 🧪 Testing
+
+- Read the recipe under the error, where it moved
+- Read an error with its recipe where the words moved under it
+
 ## 🎉 [2.22.1] - 2026-11-21
 
 ### 🛠️ Bug Fixes
