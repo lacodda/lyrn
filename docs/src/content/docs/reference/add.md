@@ -14,7 +14,7 @@ into the project with everything they are made of, from the registry inside the
 
 ```console
 $ lyrn add login-screen
-From dowel-ui 1.0.0, in .:
+From dowel-ui 1.1.0, in .:
   kept   src/components/ui/alert.tsx
   kept   src/components/ui/button.tsx
   added  src/components/ui/field.tsx

@@ -33,7 +33,7 @@ exclude = [
 winresource = "0.1"
 
 [dependencies]
-clap = { version = "4.6.9", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 # `lyrn completions <shell>`: the script that completes commands, flags and
 # their values, from the same definition `--help` is printed from. As kasl
 # and turnout do it.
@@ -47,11 +47,11 @@ diffy = "0.5.2"
 # installers held to the release page, and the checks of a release that went
 # out - its page, registries, links and installed build. One engine for
 # furca's `release` and lyrn's `check`, so the two never disagree.
-furca-release = "0.16.0"
+furca-release = "0.17.0"
 # Case filters for cargo-generate templates: the crate cargo-generate itself
 # uses, so `{{ project-name | pascal_case }}` comes out the same in both.
 heck = "0.5.0"
-jiff = "1.0.2"
+jiff = "1.0.3"
 # cargo-generate templates are Liquid, and a Liquid subset would render some of
 # them differently from the tool they were written for.
 liquid = "0.26.11"
