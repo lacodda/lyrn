@@ -8,6 +8,25 @@ last release, which follow [Conventional Commits](https://www.conventionalcommit
 $ git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
 ```
 
+## 🎉 [2.24.0] - 2026-12-03
+
+### ✨ Features
+
+- Fail a brew promise for a program released for Windows alone
+- Take the build's preparation once and check shopfronts where the program goes
+- Run the repository's own composite actions and hashFiles
+
+### 📐 Standard
+
+- Take the line's standard 2026.11.7
+
+### 🛠️ Bug Fixes
+
+- Take dowel-ui 1.2.0, whose Button a fresh project installs
+- Move off the yanked pin-project-lite 0.2.18
+- Move off the yanked sha2 0.11.2
+- Ask about a foreign commit subject only before it is pushed
+
 ## 🎉 [2.23.0] - 2026-11-30
 
 ### ✨ Features
