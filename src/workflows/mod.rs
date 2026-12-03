@@ -51,7 +51,18 @@ pub struct Step<'a> {
     pub doc: &'a Yaml,
 }
 
-impl Step<'_> {
+impl<'a> Step<'a> {
+    /// A step as written, wherever it is written: a job's or an action's.
+    pub fn of(doc: &'a Yaml) -> Step<'a> {
+        Step {
+            uses: doc["uses"].as_str(),
+            run: doc["run"].as_str(),
+            working_directory: doc["working-directory"].as_str(),
+            with: &doc["with"],
+            doc,
+        }
+    }
+
     /// An input given under `with:`, as text whatever YAML made of it:
     /// `node-version: 22` is a number to the parser and a version to GitHub.
     pub fn input(&self, key: &str) -> Option<String> {
@@ -119,21 +130,7 @@ impl Workflow {
         jobs.iter()
             .filter_map(|(id, job)| {
                 let id = id.as_str()?;
-                let steps = job["steps"]
-                    .as_vec()
-                    .map(|steps| {
-                        steps
-                            .iter()
-                            .map(|step| Step {
-                                uses: step["uses"].as_str(),
-                                run: step["run"].as_str(),
-                                working_directory: step["working-directory"].as_str(),
-                                with: &step["with"],
-                                doc: step,
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let steps = job["steps"].as_vec().map(|steps| steps.iter().map(Step::of).collect()).unwrap_or_default();
                 Some(Job {
                     id,
                     name: job["name"].as_str(),
@@ -200,6 +197,64 @@ impl Workflow {
             return Start::Not(format!("leaves out pushes that change only {}", list("paths-ignore").join(", ")));
         }
         Start::Yes
+    }
+}
+
+/// An action a repository keeps beside its workflows, as `uses: ./path`
+/// names it: its `action.yml`, read as the runner reads it.
+pub struct LocalAction {
+    doc: Yaml,
+}
+
+impl LocalAction {
+    /// The action a step names, from the checkout it runs in: `action.yml`,
+    /// else `action.yaml`, as GitHub looks for them.
+    pub fn load(checkout: &Path, uses: &str) -> Result<LocalAction, String> {
+        let dir = checkout.join(uses.trim_start_matches("./").trim_end_matches('/'));
+        let file = ["action.yml", "action.yaml"]
+            .iter()
+            .map(|name| dir.join(name))
+            .find(|path| path.is_file())
+            .ok_or_else(|| format!("{uses} has no action.yml, so there is no action to run"))?;
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        LocalAction::parse(&text)
+    }
+
+    pub fn parse(text: &str) -> Result<LocalAction, String> {
+        let mut docs = YamlLoader::load_from_str(text).map_err(|e| e.to_string())?;
+        if docs.is_empty() {
+            return Err("its action.yml is empty".to_string());
+        }
+        Ok(LocalAction { doc: docs.swap_remove(0) })
+    }
+
+    /// What runs it: `composite`, `node20`, `docker`.
+    pub fn using(&self) -> Option<&str> {
+        self.doc["runs"]["using"].as_str()
+    }
+
+    /// A composite action's steps, in order.
+    pub fn steps(&self) -> Vec<Step<'_>> {
+        self.doc["runs"]["steps"]
+            .as_vec()
+            .map(|steps| steps.iter().map(Step::of).collect())
+            .unwrap_or_default()
+    }
+
+    /// Its inputs, each with the default it falls back on.
+    pub fn inputs(&self) -> Vec<(String, Option<String>)> {
+        self.doc["inputs"]
+            .as_hash()
+            .map(|inputs| inputs.iter().filter_map(|(k, v)| Some((scalar(k)?, scalar(&v["default"])))).collect())
+            .unwrap_or_default()
+    }
+
+    /// What it hands back: each output, and the expression that says it.
+    pub fn outputs(&self) -> Vec<(String, String)> {
+        self.doc["outputs"]
+            .as_hash()
+            .map(|outputs| outputs.iter().filter_map(|(k, v)| Some((scalar(k)?, scalar(&v["value"])?))).collect())
+            .unwrap_or_default()
     }
 }
 
@@ -492,6 +547,31 @@ jobs:
         // The workflow's default applies where the job sets none.
         assert_eq!(jobs[1].steps[0].run_directory(&jobs[1]), Some("app"));
         assert_eq!(jobs[2].uses, Some("owner/repo/.github/workflows/release.yml@v1"));
+    }
+
+    #[test]
+    fn a_local_action_is_read_for_its_steps_inputs_and_outputs() {
+        let action = LocalAction::parse(
+            "name: Prepare\ninputs:\n  version:\n    default: '3'\n  token: {}\noutputs:\n  where:\n    value: ${{ steps.find.outputs.dir }}\nruns:\n  using: composite\n  steps:\n    - uses: arduino/setup-protoc@v3\n      with:\n        version: ${{ inputs.version }}\n    - id: find\n      shell: bash\n      run: echo dir=/opt >> \"$GITHUB_OUTPUT\"\n",
+        )
+        .unwrap();
+        assert_eq!(action.using(), Some("composite"));
+        let steps = action.steps();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].uses, Some("arduino/setup-protoc@v3"));
+        assert_eq!(steps[0].input("version").as_deref(), Some("${{ inputs.version }}"));
+        assert!(steps[1].run.is_some_and(|r| r.contains("GITHUB_OUTPUT")));
+        assert_eq!(
+            action.inputs(),
+            vec![("version".to_string(), Some("3".to_string())), ("token".to_string(), None)]
+        );
+        assert_eq!(action.outputs(), vec![("where".to_string(), "${{ steps.find.outputs.dir }}".to_string())]);
+
+        let dir = tempfile::tempdir().unwrap();
+        assert!(LocalAction::load(dir.path(), "./.github/actions/prepare").is_err());
+        std::fs::create_dir_all(dir.path().join(".github/actions/prepare")).unwrap();
+        std::fs::write(dir.path().join(".github/actions/prepare/action.yaml"), "runs:\n  using: node20\n").unwrap();
+        assert_eq!(LocalAction::load(dir.path(), "./.github/actions/prepare").unwrap().using(), Some("node20"));
     }
 
     #[test]

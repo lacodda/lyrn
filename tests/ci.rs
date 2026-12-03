@@ -207,6 +207,95 @@ fn the_lyrn_a_workflow_installs_is_this_one() {
     assert!(report.contains("✓ The lyrn found is this one"), "{report}");
 }
 
+/// The standard's hook: a composite action of the repository's own runs
+/// where its file is, with the inputs it is given, and what it leaves - an
+/// output, the environment - is there for the steps after it. `hashFiles` is
+/// the runner's: a file that is not there hashes to nothing.
+#[test]
+fn the_repository_s_own_action_runs_where_its_file_is() {
+    let workflow = r#"on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - id: prepare
+        if: hashFiles('.github/actions/prepare/action.yml') != ''
+        uses: ./.github/actions/prepare
+        with:
+          greeting: hello
+      - name: Its output is the step's
+        run: test "${{ steps.prepare.outputs.said }}" = "hello"
+      - name: What it put in the environment stays
+        run: test "$PREPARED" = "yes"
+      - name: A file that is not there hashes to nothing
+        if: hashFiles('no/such/file', '**/*.missing') != ''
+        run: exit 1
+"#;
+    let action = r#"name: Prepare
+inputs:
+  greeting:
+    default: hi
+outputs:
+  said:
+    value: ${{ steps.say.outputs.said }}
+runs:
+  using: composite
+  steps:
+    - name: Say
+      id: say
+      shell: bash
+      run: echo "said=${{ inputs.greeting }}" >> "$GITHUB_OUTPUT"
+    - name: Leave the environment prepared
+      shell: bash
+      run: echo "PREPARED=yes" >> "$GITHUB_ENV"
+"#;
+    let repo = repository(&[("ci.yml", workflow)]);
+    write(repo.path(), ".github/actions/prepare/action.yml", action);
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "--quiet", "--no-verify", "-m", "ci: prepare the build"]);
+    let cache = tempfile::tempdir().unwrap();
+    let (report, passed) = ci(repo.path(), cache.path(), &[]);
+    assert!(passed, "{report}");
+    for line in [
+        "✓ Say",
+        "✓ Leave the environment prepared",
+        "✓ Its output is the step's",
+        "✓ What it put in the environment stays",
+        "- A file that is not there hashes to nothing - its condition is false here",
+    ] {
+        assert!(
+            report.contains(line),
+            "no `{line}` in:
+{report}"
+        );
+    }
+
+    // Without the file the hook is a step that does not run.
+    git(repo.path(), &["rm", "-r", "--quiet", ".github/actions"]);
+    let without = workflow
+        .replace(
+            "      - name: Its output is the step's
+        run: test \"${{ steps.prepare.outputs.said }}\" = \"hello\"
+",
+            "",
+        )
+        .replace(
+            "      - name: What it put in the environment stays
+        run: test \"$PREPARED\" = \"yes\"
+",
+            "",
+        );
+    write(repo.path(), ".github/workflows/ci.yml", &without);
+    git(repo.path(), &["commit", "--quiet", "--no-verify", "-am", "ci: nothing to prepare"]);
+    let (report, passed) = ci(repo.path(), cache.path(), &[]);
+    assert!(passed, "{report}");
+    assert!(!report.contains("✓ Say"), "{report}");
+}
+
 #[test]
 fn list_says_what_a_push_would_start_and_runs_nothing() {
     let release = "on:\n  push:\n    tags: ['v*']\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: exit 1\n";

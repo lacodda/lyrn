@@ -127,7 +127,26 @@ for what it does rather than run:
 | `actions/setup-node`, `pnpm/action-setup` | The installed version beside the one the job asks for; a job naming only a major gets the newest of it on CI |
 | `EmbarkStudios/cargo-deny-action` | `cargo deny` with the action's inputs, when cargo-deny is installed |
 | `actions/cache`, `Swatinem/rust-cache` | Nothing: the copy keeps its build |
+| `./` - an action of the repository's own | Run, when it is a composite one: see below |
 | anything else | Not run - only GitHub runs it |
+
+**The repository's own actions.** A step that uses `./path` runs the composite
+action in that directory's `action.yml` the way a runner does: its steps in
+order, each with its own `if:` and `env:`, `inputs` from the step's `with:`
+or the action's defaults, `github.action_path` and `GITHUB_ACTION_PATH` set,
+and a `steps` context of its own. What it writes to `$GITHUB_ENV` and
+`$GITHUB_PATH` stays for the steps after it, and its `outputs` are the step's.
+A step inside it is read, refused or run by the same rules as a job's own; one
+that fails fails the step that used the action. An action that runs node or a
+container is only GitHub's. The standard's hook,
+`uses: ./.github/actions/prepare`, is such an action - see
+[what the standard puts in](/concepts/what-the-standard-puts-in/).
+
+**`hashFiles`, as the runner computes it.** `hashFiles('Cargo.lock')` and
+`hashFiles('**/package.json', '!node_modules/**')` hash the files of the
+checkout the patterns match, the same SHA-256 GitHub gives, and come out empty
+when nothing matches - so `if: hashFiles('...') != ''` runs a step exactly where
+CI would.
 
 One script is read rather than run as well: the step of the
 [shopfront workflow](/reference/check/) that installs lyrn from its release.

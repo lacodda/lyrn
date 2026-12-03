@@ -12,7 +12,10 @@
 //! the caller has to be able to say "this needs a secret" instead.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
+use regex::Regex;
+use sha2::{Digest, Sha256};
 use yaml_rust2::Yaml;
 
 /// A value an expression works with.
@@ -161,6 +164,9 @@ impl std::fmt::Display for Error {
 pub struct Scope {
     contexts: BTreeMap<String, Value>,
     pub failed: bool,
+    /// The checkout the job runs in, which `hashFiles()` reads; none outside
+    /// a run.
+    workspace: Option<PathBuf>,
 }
 
 impl Scope {
@@ -173,8 +179,19 @@ impl Scope {
         self
     }
 
+    /// The scope of a job that runs in `checkout`.
+    pub fn in_checkout(mut self, checkout: &Path) -> Scope {
+        self.workspace = Some(checkout.to_path_buf());
+        self
+    }
+
     pub fn set(&mut self, name: &str, value: Value) {
         self.contexts.insert(name.to_ascii_lowercase(), value);
+    }
+
+    /// A context as given, null when it was not.
+    pub fn context(&self, name: &str) -> Value {
+        self.get(name).unwrap_or(Value::Null)
     }
 
     fn get(&self, name: &str) -> Result<Value, Error> {
@@ -574,10 +591,155 @@ impl Parser<'_> {
                 let json: serde_json::Value = serde_json::from_str(&arg(0).text()).map_err(|e| Error::Syntax(format!("fromJSON: {e}")))?;
                 Value::from_json(&json)
             }
-            "hashfiles" => return Err(Error::Unsupported("hashFiles()".to_string())),
+            "hashfiles" => {
+                let Some(workspace) = &self.scope.workspace else {
+                    return Err(Error::Unsupported("hashFiles() outside a checkout".to_string()));
+                };
+                let patterns: Vec<String> = args.iter().flat_map(|a| a.text().lines().map(str::to_string).collect::<Vec<_>>()).collect();
+                Value::String(hash_files(workspace, &patterns))
+            }
             other => return Err(Error::Unsupported(format!("the function `{other}()`"))),
         })
     }
+}
+
+/// `hashFiles()` as the runner computes it: the SHA-256 of each file the
+/// patterns match, fed in turn to one more SHA-256, as hex - and an empty
+/// string when nothing matches, which is what `!= ''` asks of a file that
+/// may not be there.
+///
+/// The patterns are the runner's: relative to the workspace, `*` within a
+/// directory, `**` across them, a directory standing for what is under it, and
+/// a `!` taking back what the patterns before it matched.
+fn hash_files(workspace: &Path, patterns: &[String]) -> String {
+    let patterns: Vec<(bool, String)> = patterns
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty() && !p.starts_with('#'))
+        .map(|p| match p.strip_prefix('!') {
+            Some(negated) => (false, relative(workspace, negated)),
+            None => (true, relative(workspace, p)),
+        })
+        .collect();
+    let literal = |p: &str| !p.contains(['*', '?', '[']);
+    let files: Vec<String> = if patterns.iter().all(|(include, p)| *include && literal(p) && !workspace.join(p).is_dir()) {
+        // The usual case - a file asked for by its path, there or not - needs
+        // no walk.
+        let mut files: Vec<String> = patterns.iter().map(|(_, p)| p.clone()).filter(|p| workspace.join(p).is_file()).collect();
+        files.dedup();
+        files
+    } else {
+        let matchers: Vec<(bool, Regex)> = patterns.iter().filter_map(|(include, p)| Some((*include, glob(p)?))).collect();
+        let mut files: Vec<String> = files_of(workspace)
+            .into_iter()
+            .filter(|file| {
+                // A directory a pattern names stands for every file under it.
+                let mut places = vec![file.as_str()];
+                places.extend(file.match_indices('/').map(|(at, _)| &file[..at]));
+                let mut matched = false;
+                for (include, matcher) in &matchers {
+                    if places.iter().any(|place| matcher.is_match(place)) {
+                        matched = *include;
+                    }
+                }
+                matched
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let mut all = Sha256::new();
+    let mut count = 0;
+    for file in files {
+        if let Ok(bytes) = std::fs::read(workspace.join(&file)) {
+            all.update(Sha256::digest(&bytes));
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return String::new();
+    }
+    all.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A pattern as a path below the workspace: `./x` and `<workspace>/x` are `x`.
+fn relative(workspace: &Path, pattern: &str) -> String {
+    let pattern = pattern.replace('\\', "/");
+    let root = workspace.display().to_string().replace('\\', "/");
+    let pattern = pattern.strip_prefix(&format!("{}/", root.trim_end_matches('/'))).unwrap_or(&pattern);
+    pattern.trim_start_matches("./").trim_end_matches('/').to_string()
+}
+
+/// A file pattern as an anchored regular expression.
+fn glob(pattern: &str) -> Option<Regex> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::from("^");
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '*' if chars.get(i + 1) == Some(&'*') => {
+                if chars.get(i + 2) == Some(&'/') {
+                    out.push_str("(?:.*/)?");
+                    i += 3;
+                } else {
+                    out.push_str(".*");
+                    i += 2;
+                }
+                continue;
+            }
+            '*' => out.push_str("[^/]*"),
+            '?' => out.push_str("[^/]"),
+            '[' => match chars[i..].iter().position(|c| *c == ']') {
+                Some(end) => {
+                    out.extend(&chars[i..=i + end]);
+                    i += end + 1;
+                    continue;
+                }
+                None => out.push_str("\\["),
+            },
+            c => out.push_str(&regex::escape(&c.to_string())),
+        }
+        i += 1;
+    }
+    out.push('$');
+    Regex::new(&out).ok()
+}
+
+/// The files of the workspace, as `/`-separated paths below it: what git
+/// would check out or add - its tracked files and the untracked ones it does
+/// not ignore - since a build's ignored output is not on a fresh runner.
+/// Every file but `.git` where the workspace is not a repository.
+fn files_of(workspace: &Path) -> Vec<String> {
+    let listed = std::process::Command::new("git")
+        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        .current_dir(workspace)
+        .output()
+        .ok()
+        .filter(|out| out.status.success());
+    if let Some(out) = listed {
+        return String::from_utf8_lossy(&out.stdout)
+            .split('\0')
+            .filter(|f| !f.is_empty())
+            .map(str::to_string)
+            .collect();
+    }
+    let mut files = Vec::new();
+    let mut dirs = vec![workspace.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                if entry.file_name() != ".git" {
+                    dirs.push(path);
+                }
+            } else if let Ok(inner) = path.strip_prefix(workspace) {
+                files.push(inner.display().to_string().replace('\\', "/"));
+            }
+        }
+    }
+    files
 }
 
 /// `==` as GitHub has it: strings without regard to case, values of
@@ -660,6 +822,48 @@ mod tests {
         assert_eq!(eval("fromJSON('[\"a\",\"b\"]')[1]"), Value::string("b"));
         assert_eq!(eval("join(fromJSON('[1,2]'), '+')"), Value::string("1+2"));
         assert!(matches!(evaluate("hashFiles('**/Cargo.lock')", &scope()), Err(Error::Unsupported(_))));
+    }
+
+    /// `hashFiles` as the runner answers it: empty when nothing matches - the
+    /// test an optional file's step is written with - and otherwise the
+    /// SHA-256 of the files' own SHA-256s, in the runner's patterns.
+    #[test]
+    fn hash_files_is_the_runner_s() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let scope = scope().in_checkout(root);
+        let hash = |args: &str| evaluate(&format!("hashFiles({args})"), &scope).unwrap().text();
+        let prepare = "'.github/actions/prepare/action.yml'";
+        assert_eq!(hash(prepare), "");
+        assert!(condition(Some(&format!("hashFiles({prepare}) == ''")), &scope).unwrap());
+
+        write(".github/actions/prepare/action.yml", "runs:\n  using: composite\n");
+        write("Cargo.lock", "a");
+        write("crates/core/Cargo.lock", "b");
+        write("target/debug/Cargo.lock", "c");
+        // The digest of the digest of "a", as `sha256sum` and the runner say it.
+        let digest = |bytes: &[u8]| Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(hash("'Cargo.lock'"), digest(&Sha256::digest(b"a")));
+        assert_eq!(hash(prepare).len(), 64);
+        assert!(condition(Some(&format!("hashFiles({prepare}) != ''")), &scope).unwrap());
+        assert_eq!(hash("'./Cargo.lock'"), hash("'Cargo.lock'"), "a leading ./ is the same place");
+
+        // `**/` reaches the top too; a `!` takes back what came before it.
+        let mut both = Sha256::new();
+        both.update(Sha256::digest(b"a"));
+        both.update(Sha256::digest(b"b"));
+        let lockfiles = both.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(hash("'**/Cargo.lock', '!target/**'"), lockfiles);
+        assert_ne!(hash("'**/Cargo.lock'"), lockfiles, "target/ counts until it is taken back");
+        // A directory stands for what is under it.
+        assert_eq!(hash("'crates'"), hash("'crates/core/Cargo.lock'"));
+        assert_eq!(hash("'*.lock'"), hash("'Cargo.lock'"), "`*` stays within a directory");
+        assert_eq!(hash("'nothing/**'"), "");
     }
 
     #[test]

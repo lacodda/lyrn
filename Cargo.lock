@@ -2833,6 +2833,7 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "sha2 0.11.2",
  "skrifa 0.50.0",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",

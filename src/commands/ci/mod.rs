@@ -383,6 +383,7 @@ pub fn job_scope(context: &run::Context, row: &Row, temp: &Path) -> Scope {
         ("environment", Value::string("self-hosted")),
     ]);
     Scope::new()
+        .in_checkout(&context.checkout)
         .with("github", github)
         .with("runner", runner)
         .with("matrix", workflows::matrix_value(&row.combination))

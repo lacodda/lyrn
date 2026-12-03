@@ -14,7 +14,7 @@ use yaml_rust2::Yaml;
 use super::shell::{self, Shell};
 use super::{Os, Planned, Row, job_scope};
 use crate::workflows::expr::{self, Scope, Value};
-use crate::workflows::{Job, Start, Step, Workflow, scalar};
+use crate::workflows::{Job, LocalAction, Start, Step, Workflow, scalar};
 
 /// What a run is given.
 pub struct Context {
@@ -267,6 +267,17 @@ fn run_row(context: &Context, workflow: &Workflow, job: &Job, row: &Row, number:
             Outcome::Skip("not run: a step before it could not run here".to_string())
         } else if let Some(id) = unavailable.iter().find(|id| uses_outputs_of(step, id)) {
             Outcome::Skip(format!("uses what step `{id}` gives, and that did not run here"))
+        } else if let Some(uses) = step.uses.filter(|u| u.starts_with("./")) {
+            let at = At {
+                context,
+                job,
+                os: row.os,
+                temp: &temp,
+                index,
+                log: &log,
+                title: &title,
+            };
+            local_action(&at, step, uses, &scope, &mut state, &step_env, 0)
         } else if let Some(uses) = step.uses {
             action(context, step, uses, &scope, &mut state, &step_env, &log, &title)
         } else if let Some(script) = step.run {
@@ -470,31 +481,37 @@ enum Outcome {
 }
 
 fn report(title: &str, outcome: &Outcome, log: &Path) {
+    report_at("    ", title, outcome, log);
+}
+
+/// A step's outcome, at the depth it ran at: a job's steps, or an action's
+/// inside one of them.
+fn report_at(indent: &str, title: &str, outcome: &Outcome, log: &Path) {
     match outcome {
         Outcome::Ran { ok: true, note, took, .. } => {
             let note = once(note).map_or(String::new(), |n| format!(" ({n})"));
-            step!("    ✓ {title}  {}{note}", duration(*took));
+            step!("{indent}✓ {title}  {}{note}", duration(*took));
         }
         Outcome::Ran { ok: false, note, took, .. } => {
             let note = once(note).map_or(String::new(), |n| format!(" ({n})"));
-            say!("    ✗ {title}  {}{note}", duration(*took));
+            say!("{indent}✗ {title}  {}{note}", duration(*took));
             let text = std::fs::read_to_string(log).unwrap_or_default();
             let lines: Vec<&str> = text.lines().collect();
             for line in &lines[lines.len().saturating_sub(30)..] {
-                say!("        {line}");
+                say!("{indent}    {line}");
             }
-            say!("        whole log: {}", log.display());
+            say!("{indent}    whole log: {}", log.display());
         }
-        Outcome::Read(what) => step!("    · {title} - {what}"),
-        Outcome::Note(what) => step!("    ! {title} - {what}"),
-        Outcome::Skip(why) => step!("    - {title} - {why}"),
-        Outcome::Unsure(reason) => step!("    ! {title} - {reason}"),
+        Outcome::Read(what) => step!("{indent}· {title} - {what}"),
+        Outcome::Note(what) => step!("{indent}! {title} - {what}"),
+        Outcome::Skip(why) => step!("{indent}- {title} - {why}"),
+        Outcome::Unsure(reason) => step!("{indent}! {title} - {reason}"),
         Outcome::Blocked { program, took } => {
             step!(
-                "    ! {title}  {} - needs {program}, which is not installed here; the commit is not at fault",
+                "{indent}! {title}  {} - needs {program}, which is not installed here; the commit is not at fault",
                 duration(*took)
             );
-            step!("        whole log: {}", log.display());
+            step!("{indent}    whole log: {}", log.display());
         }
     }
 }
@@ -801,6 +818,182 @@ fn action(context: &Context, step: &Step, uses: &str, scope: &Scope, state: &mut
         }
         _ if base.starts_with("actions/setup-") => Outcome::Read(format!("{} as installed here", base.trim_start_matches("actions/setup-"))),
         _ => Outcome::Skip("an action only GitHub runs".to_string()),
+    }
+}
+
+/// Where a step runs: what a `run:` inside it needs to know that the step
+/// itself does not say.
+struct At<'a> {
+    context: &'a Context,
+    job: &'a Job<'a>,
+    os: Os,
+    temp: &'a Path,
+    index: usize,
+    log: &'a Path,
+    title: &'a str,
+}
+
+/// How deep actions may call actions before the run calls it a loop.
+const DEEPEST: usize = 8;
+
+/// An action the repository keeps beside its workflows - `uses: ./path`, as
+/// the standard's `./.github/actions/prepare` - run here as the runner runs a
+/// composite action: its steps in order, a `run:` run and an action read, by
+/// the same rules as a job's own. What they write to `$GITHUB_ENV` and
+/// `$GITHUB_PATH` stays for the job's later steps; their `steps` context is the
+/// action's own.
+fn local_action(at: &At, step: &Step, uses: &str, scope: &Scope, state: &mut State, step_env: &[(String, String)], depth: usize) -> Outcome {
+    let fail = |reason: String| {
+        let _ = std::fs::write(at.log, format!("{reason}\n"));
+        Outcome::Ran {
+            ok: false,
+            note: Some(reason),
+            took: Duration::ZERO,
+            outputs: Vec::new(),
+        }
+    };
+    let definition = match LocalAction::load(&at.context.checkout, uses) {
+        Ok(definition) => definition,
+        Err(reason) => return fail(reason),
+    };
+    match definition.using() {
+        Some("composite") => {}
+        Some(other) => return Outcome::Skip(format!("a `{other}` action, which only GitHub runs")),
+        None => return fail(format!("{uses}/action.yml says nothing under `runs.using`")),
+    }
+    if depth >= DEEPEST {
+        return fail(format!("{uses} is {DEEPEST} actions deep - an action that calls itself"));
+    }
+
+    let path = at.context.checkout.join(uses.trim_start_matches("./")).display().to_string();
+    let mut inner = scope.clone();
+    let inputs: Vec<(String, Value)> = definition
+        .inputs()
+        .into_iter()
+        .map(|(name, default)| {
+            let given = step.input(&name).map(|v| expr::interpolate(&v, scope).unwrap_or(v));
+            let value = given.or_else(|| default.map(|d| expr::interpolate(&d, scope).unwrap_or(d)));
+            (name, Value::string(value.unwrap_or_default()))
+        })
+        .collect();
+    inner.set("inputs", Value::Object(inputs));
+    if let Value::Object(mut github) = scope.context("github") {
+        github.push(("action_path".to_string(), Value::string(&path)));
+        inner.set("github", Value::Object(github));
+    }
+    let mut env = step_env.to_vec();
+    env.push(("GITHUB_ACTION_PATH".to_string(), path));
+
+    step!("{}{}", "  ".repeat(depth + 2), at.title);
+    let indent = "  ".repeat(depth + 3);
+    let outer_steps = std::mem::take(&mut state.steps);
+    let started = Instant::now();
+    let mut failed_at: Option<(String, PathBuf)> = None;
+    let mut blocked: Option<(Outcome, PathBuf)> = None;
+    let mut ran_any = false;
+    let stem = at.log.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    for (i, inner_step) in definition.steps().iter().enumerate() {
+        inner.failed = failed_at.is_some();
+        inner.set("steps", Value::Object(state.steps.clone()));
+        inner.set("env", state.env_value());
+        let title = expr::interpolate(&inner_step.title(), &inner).unwrap_or_else(|_| inner_step.title());
+        match expr::condition(scalar(&inner_step.doc["if"]).as_deref(), &inner) {
+            Ok(true) => {}
+            Ok(false) => {
+                if failed_at.is_none() {
+                    step!("{indent}- {title} - its condition is false here");
+                }
+                state.record(inner_step, "skipped", Value::Null);
+                continue;
+            }
+            Err(reason) => {
+                step!("{indent}- {title} - its condition {reason}");
+                state.record(inner_step, "skipped", Value::Null);
+                continue;
+            }
+        }
+        let mut inner_env = env.clone();
+        inner_env.extend(env_of(&inner_step.doc["env"], &mut inner, state));
+        let log = at.log.with_file_name(format!("{stem}-{:02}.log", i + 1));
+        let index = (at.index + 1) * 100 + i;
+        let outcome = if blocked.is_some() {
+            Outcome::Skip("not run: a step before it could not run here".to_string())
+        } else if let Some(nested) = inner_step.uses.filter(|u| u.starts_with("./")) {
+            let deeper = At {
+                index,
+                log: &log,
+                title: &title,
+                ..*at
+            };
+            local_action(&deeper, inner_step, nested, &inner, state, &inner_env, depth + 1)
+        } else if let Some(other) = inner_step.uses {
+            action(at.context, inner_step, other, &inner, state, &inner_env, &log, &title)
+        } else if let Some(script) = inner_step.run {
+            script_step(
+                at.context, at.job, inner_step, script, at.os, &inner, state, &inner_env, at.temp, index, &log, &title,
+            )
+        } else {
+            Outcome::Read("nothing to run".to_string())
+        };
+        let outcome = match outcome {
+            Outcome::Ran { took, .. } if missing_program(&log).is_some() => Outcome::Blocked {
+                program: missing_program(&log).unwrap_or_default(),
+                took,
+            },
+            other => other,
+        };
+        let ok = !matches!(outcome, Outcome::Ran { ok: false, .. });
+        ran_any |= matches!(outcome, Outcome::Ran { .. });
+        report_at(&indent, &title, &outcome, &log);
+        let continue_on_error = inner_step.doc["continue-on-error"].as_bool() == Some(true);
+        let (result, outputs) = match &outcome {
+            Outcome::Ran { outputs, .. } => (if ok { "success" } else { "failure" }, Value::Object(outputs.clone())),
+            Outcome::Skip(_) => ("skipped", Value::Null),
+            _ => ("success", Value::Null),
+        };
+        state.record(inner_step, result, outputs);
+        if blocked.is_none() && matches!(outcome, Outcome::Blocked { .. } | Outcome::Unsure(_)) {
+            blocked = Some((outcome, log.clone()));
+        }
+        if !ok && !continue_on_error && failed_at.is_none() {
+            failed_at = Some((title, log));
+        }
+    }
+    inner.set("steps", Value::Object(state.steps.clone()));
+    let outputs: Vec<(String, Value)> = definition
+        .outputs()
+        .into_iter()
+        .map(|(name, value)| (name, Value::string(expr::interpolate(&value, &inner).unwrap_or_default())))
+        .collect();
+    state.steps = outer_steps;
+    let took = started.elapsed();
+    // The job's report reads the step's log: the one that says why is the
+    // inner step's.
+    let keep = |log: &Path| {
+        let _ = std::fs::copy(log, at.log);
+    };
+    match (failed_at, blocked) {
+        (Some((title, log)), _) => {
+            keep(&log);
+            Outcome::Ran {
+                ok: false,
+                note: Some(format!("failed at \"{title}\"")),
+                took,
+                outputs,
+            }
+        }
+        (None, Some((Outcome::Blocked { program, .. }, log))) => {
+            keep(&log);
+            Outcome::Blocked { program, took }
+        }
+        (None, Some((Outcome::Unsure(reason), _))) => Outcome::Unsure(reason),
+        _ if ran_any => Outcome::Ran {
+            ok: true,
+            note: None,
+            took,
+            outputs,
+        },
+        _ => Outcome::Read("its steps ran nothing here".to_string()),
     }
 }
 
