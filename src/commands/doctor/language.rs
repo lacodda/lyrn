@@ -528,8 +528,12 @@ pub fn check(repo: &Repo) -> Outcome {
         );
     }
 
+    // Only the commits no remote has yet: a subject can be put right only by
+    // rewriting the commit, and a shared one is rewritten for nobody - the
+    // warning would stand under the repository for good, saying nothing a
+    // person can act on. A repository with no remote has shared nothing.
     if let Some(git) = repo.git.as_ref().filter(|g| g.has_commits()) {
-        let log = git.run(&["log", "--all", "--format=%h%x1f%s"]).unwrap_or_default();
+        let log = git.run(&["log", "--all", "--not", "--remotes", "--format=%h%x1f%s"]).unwrap_or_default();
         let foreign: Vec<String> = log
             .lines()
             .filter_map(|line| line.split_once('\x1f'))
@@ -540,10 +544,10 @@ pub fn check(repo: &Repo) -> Outcome {
             findings.push(
                 Finding::warn(format!(
                     "{} not written in English: {}",
-                    plural(foreign.len(), "commit's subject is", "commits' subjects are"),
+                    plural(foreign.len(), "unpushed commit's subject is", "unpushed commits' subjects are"),
                     some_of(&foreign, 4)
                 ))
-                .fix("the changelog is made of them; `git filter-repo --message-callback` rewrites them - a rewrite, so only before the history is shared"),
+                .fix("the changelog is made of them; reword them before they are pushed - `git commit --amend` the last one, `git filter-repo --message-callback` the rest"),
             );
         }
     }

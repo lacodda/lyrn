@@ -15,5 +15,7 @@ other. "command" whose first letter is the Cyrillic one reads as a word and
 is not one: search misses it and the spell checker skips it. lyrn's own changelog carried one for
 three years.
 
-Commit subjects in another language only warn: the changelog is made of them,
-and rewriting a shared history costs every clone.
+Commit subjects in another language only warn, and only those no remote has
+yet: the changelog is made of them, and an unpushed commit can still be
+reworded. A shared one is history - rewriting it costs every clone - so it is
+not asked about.

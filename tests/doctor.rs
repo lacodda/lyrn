@@ -767,11 +767,23 @@ fn what_ships_speaks_english_and_translations_live_in_their_places() {
         "✗ language",
         "Cyrillic prose in 1 file: src/lib.rs:1",
         "1 word typed partly in a Cyrillic layout: `сount` (README.md:5)",
-        "1 commit's subject is not written in English",
+        "1 unpushed commit's subject is not written in English",
     ] {
         assert!(report.contains(expected), "the report does not say `{expected}`:\n{report}");
     }
     assert!(!report.contains("docs/ru/README.md") && !report.contains("tests/data.rs"), "{report}");
+
+    // Once a remote has it, the subject is history nobody rewrites: a warning
+    // there would stand for good and ask for nothing a person can do.
+    let remote = tempfile::tempdir().unwrap();
+    machine.git(remote.path(), &["init", "--quiet", "--bare"]);
+    machine.git(root, &["remote", "add", "origin", &remote.path().display().to_string()]);
+    machine.git(root, &["push", "--quiet", "origin", "main"]);
+    let (report, _) = machine.doctor(root);
+    assert!(!report.contains("subject is not written in English"), "{report}");
+    machine.commit(root, "поправил ещё раз", None);
+    let (report, _) = machine.doctor(root);
+    assert!(report.contains("1 unpushed commit's subject is not written in English"), "{report}");
 }
 
 #[test]

@@ -166,8 +166,9 @@ rather than said; JSON, CSV and the like are values. A word typed partly in a
 Cyrillic layout - `command` whose `c` is Cyrillic - fails anywhere outside a
 test: it looks right, and search and spelling miss it. The letter of a string's
 escape is the escape's, not the word's: `"\nПоследний"` is a line break and a
-word. Commit subjects in
-another language warn, since only a rewrite takes them out.
+word. The subject of a commit no remote has yet warns when it is in another
+language - the changelog is made of them, and it can still be reworded; a
+shared one is history, and is not asked about.
 
 ### private
 
