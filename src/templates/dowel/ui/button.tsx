@@ -11,9 +11,10 @@ import { cn } from 'dowel-ui'
 /*
  * Button.
  *
- * Six variants, because that is what the line's products actually reach for:
+ * Seven variants, because that is what the line's products actually reach for:
  * one primary action per screen, a quiet default, a soft accent for something
- * selected, a destructive one, an icon-only, and one that reads as a link.
+ * selected, a destructive one and the same in the default's outline, an
+ * icon-only, and one that reads as a link.
  *
  * Every colour and every size is a token. There are no `dark:` utilities and
  * no raw values - the theme swaps underneath, so the same class list is
@@ -68,6 +69,16 @@ export const buttonVariants = cva(
           'rounded-md border border-line text-dim not-data-disabled:hover:border-line-2 not-data-disabled:hover:text-text',
         soft: 'rounded-md bg-accent-soft text-accent not-data-disabled:hover:bg-accent-soft/60',
         danger: 'rounded-md text-bad not-data-disabled:hover:bg-bad-soft',
+        /*
+         * The destructive one in the quiet one's outline, for the place where it
+         * stands beside a ghost as the other of two choices: `Restore` and
+         * `Delete for good` in a row of the trash. Bare, the danger button
+         * read as a link there rather than as a button of the same rank - kilna
+         * put `border border-line` on it by hand. The border is the ghost's, so
+         * the two are one pair; the red stays in the words and the hover.
+         */
+        'danger-ghost':
+          'rounded-md border border-line text-bad not-data-disabled:hover:border-line-2 not-data-disabled:hover:bg-bad-soft',
         icon: 'rounded-md text-dim not-data-disabled:hover:bg-soft not-data-disabled:hover:text-text',
         /*
          * A button that reads as a link: "Open", "Show all", "Undo" inside a

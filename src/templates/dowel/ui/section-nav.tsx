@@ -132,7 +132,14 @@ function SectionNavRow({
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
           ) : (
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className={cn('truncate', active && 'font-semibold')}>{item.label}</span>
+              {/* Every name semibold and in the text's ink, as the mockup
+                  sets the column: a list of sections is read by its names,
+                  and the description under each is the quieter voice. Only
+                  the current one used to be bold, so the names of the rest
+                  sat in the same grey as the lines describing them and the
+                  column read as one block of small print. The current row is
+                  told by its tint and its `aria-current`, not by weight. */}
+              <span className="truncate font-semibold text-text">{item.label}</span>
               {/* `dim` at this size: `faint` measured below AA at 10px in
                   both themes (the same finding as ListRow's notes). */}
               <span className="line-clamp-2 text-2xs text-dim">{item.description}</span>
