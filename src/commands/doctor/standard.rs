@@ -11,6 +11,7 @@ use crate::commands::assets;
 use crate::repo::already_there;
 use crate::template::{self, Kind};
 use crate::templates::{self, dowel};
+use crate::{prepare, systems, workflows};
 
 pub fn check(repo: &Repo) -> Outcome {
     // A place `lyrn upgrade` left for a person, still waiting: the file is
@@ -55,6 +56,9 @@ pub fn check(repo: &Repo) -> Outcome {
             )),
         );
     }
+
+    findings.extend(prepared_by_hand(repo));
+    findings.extend(shopfronts_runner(repo));
 
     let facts = match &repo.facts {
         Ok(facts) => facts,
@@ -113,6 +117,96 @@ pub fn check(repo: &Repo) -> Outcome {
     };
     findings.push(Finding::fail(what).fix("`lyrn adopt` adds exactly these and touches nothing that is there"));
     Outcome::Found(findings)
+}
+
+/// Steps a job prepares its build with by hand, beside the hook that would
+/// run them: the second copy of what the action is for, and the line the
+/// standard's next change collides with.
+fn prepared_by_hand(repo: &Repo) -> Vec<Finding> {
+    let standard = prepare::Standard::read();
+    let mut findings = Vec::new();
+    let mut all: Vec<prepare::Hand> = Vec::new();
+    for file in repo.files.iter().filter(|f| workflows::is_workflow(f)) {
+        let Some(text) = repo.read_text(file) else { continue };
+        let hooked = prepare::hooked_jobs(&text);
+        if hooked.is_empty() {
+            continue;
+        }
+        let Some((kept, hands)) = prepare::take_out(&text, &|job| hooked.iter().any(|j| j == job), &standard) else {
+            continue;
+        };
+        let mut jobs: Vec<&String> = hands.iter().flat_map(|h| &h.jobs).collect();
+        jobs.sort();
+        jobs.dedup();
+        let what: Vec<String> = hands.iter().map(|h| format!("`{}`", h.what)).collect();
+        findings.push(
+            Finding::warn(format!(
+                "{file} prepares the build by hand in {} beside the standard's hook: {}",
+                plural(jobs.len(), "job", "jobs"),
+                what.join(", ")
+            ))
+            .fix(format!("say it once in {}: the hook runs it in every job that builds", prepare::ACTION))
+            .repair(Repair::new(file.clone(), kept, "leaves the build's preparation to the hook")),
+        );
+        prepare::gather(&mut all, hands);
+    }
+    if all.is_empty() {
+        return findings;
+    }
+    let existing = repo.read_text(prepare::ACTION);
+    let action = match &existing {
+        Some(text) => prepare::add_to(text, &all),
+        None => prepare::action(&all),
+    };
+    if existing.as_deref() != Some(action.as_str()) {
+        let what: Vec<String> = all.iter().map(|h| format!("`{}`", h.what)).collect();
+        findings.push(
+            Finding::warn(format!("{} does not hold {} yet", prepare::ACTION, what.join(", ")))
+                .fix("put the steps the jobs set up by hand under its `runs.steps`")
+                .repair(Repair::new(prepare::ACTION, action, "holds the build's preparation for every job")),
+        );
+    }
+    findings
+}
+
+/// The shopfronts' check builds the program on the system its release goes
+/// out for, by release.toml's `[page] assets`, not on whichever one the file
+/// was last edited to say.
+fn shopfronts_runner(repo: &Repo) -> Option<Finding> {
+    let text = repo.read_text(systems::SHOPFRONTS)?;
+    let now = systems::runner_of(&text)?;
+    let wanted = systems::shopfronts_runner(&repo.root);
+    if systems::of_label(&now) == systems::of_label(wanted) {
+        return None;
+    }
+    let file = systems::SHOPFRONTS;
+    let finding = if systems::windows_only(&repo.root) {
+        Finding::fail(format!(
+            "{file} checks the program on `{now}`, and release.toml sends it out for Windows alone: the commands it reads are another system's build's, if it builds"
+        ))
+    } else {
+        Finding::warn(format!(
+            "{file} checks the program on `{now}`, and release.toml sends it out beyond Windows: the commands it reads are a build for one system of several"
+        ))
+    };
+    let finding = finding.fix(format!("`runs-on: {wanted}` for the `check` job"));
+    // Only a file that installs lyrn on the system it is moved to can move:
+    // before the standard 2026.11.7 the shopfronts installed it for Linux alone.
+    let installs_there = match systems::of_label(wanted) {
+        systems::System::Windows => text.contains("install.ps1"),
+        _ => text.contains("install.sh"),
+    };
+    Some(if installs_there {
+        finding.repair(Repair::new(
+            file,
+            systems::with_runner(&text, wanted),
+            format!("checks the program on {wanted}"),
+        ))
+    } else {
+        finding.fix(format!(
+            "`lyrn upgrade` first - its shopfronts install lyrn on every system - then `runs-on: {wanted}` for the `check` job"
+        ))
+    })
 }
 
 pub fn check_mark(repo: &Repo) -> Outcome {
@@ -182,6 +276,62 @@ mod tests {
 
         let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), ("assets/logo.svg", "<svg/>")]);
         assert!(matches!(check_mark(&repo), Outcome::Pass(_)));
+    }
+
+    const HOOKED: &str = "jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v7\n      - uses: Swatinem/rust-cache@v2\n      - uses: arduino/setup-protoc@v3\n        with:\n          repo-token: ${{ secrets.GITHUB_TOKEN }}\n      - if: hashFiles('.github/actions/prepare/action.yml') != ''\n        uses: ./.github/actions/prepare\n      - run: cargo test\n";
+
+    /// A step set up by hand beside the hook is the hook's: the repair takes
+    /// it out of the job and into the action, and then there is nothing to say.
+    #[test]
+    fn what_a_job_prepares_by_hand_beside_the_hook_is_the_hook_s() {
+        let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), (".github/workflows/ci.yml", HOOKED)]);
+        let found = prepared_by_hand(&repo);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(
+            found[0]
+                .what
+                .contains("ci.yml prepares the build by hand in 1 job beside the standard's hook: `arduino/setup-protoc`")
+        );
+        assert!(found[1].what.contains("does not hold `arduino/setup-protoc` yet"));
+        let workflow = String::from_utf8_lossy(&found[0].repair.as_ref().unwrap().contents).into_owned();
+        let action = String::from_utf8_lossy(&found[1].repair.as_ref().unwrap().contents).into_owned();
+        assert!(!workflow.contains("setup-protoc"), "{workflow}");
+        assert!(action.contains("repo-token: ${{ github.token }}"), "{action}");
+
+        let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), (".github/workflows/ci.yml", &workflow), (prepare::ACTION, &action)]);
+        assert!(prepared_by_hand(&repo).is_empty());
+        // Without the hook nothing would run the step in its place: no finding.
+        let unhooked = HOOKED.replace(
+            "      - if: hashFiles('.github/actions/prepare/action.yml') != ''\n        uses: ./.github/actions/prepare\n",
+            "",
+        );
+        let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), (".github/workflows/ci.yml", &unhooked)]);
+        assert!(prepared_by_hand(&repo).is_empty());
+    }
+
+    const SHOPFRONTS: &str = "jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: curl -fsSL https://x/tools/install.sh | sh\n      - shell: pwsh\n        run: irm https://x/tools/install.ps1 | iex\n";
+    const WINDOWS_ONLY: &str = "[page]\nassets = [\"demo-{tag}-x86_64-pc-windows-msvc.zip\", \"update.txt\"]\n";
+
+    /// nitid's case: a program for Windows alone, its shopfronts checked on
+    /// Linux - and the repair moves the check where the release goes.
+    #[test]
+    fn the_shopfronts_check_the_program_where_it_goes_out() {
+        let (_dir, repo) = repo_with(&[("release.toml", WINDOWS_ONLY), (systems::SHOPFRONTS, SHOPFRONTS)]);
+        let finding = shopfronts_runner(&repo).expect("Linux is not where it goes out");
+        assert_eq!(finding.level, super::super::Level::Fail);
+        let repaired = String::from_utf8_lossy(&finding.repair.as_ref().unwrap().contents).into_owned();
+        assert_eq!(systems::runner_of(&repaired).as_deref(), Some("windows-latest"));
+
+        let (_dir, repo) = repo_with(&[("release.toml", WINDOWS_ONLY), (systems::SHOPFRONTS, &repaired)]);
+        assert!(shopfronts_runner(&repo).is_none());
+        // A program for every system is checked on Linux.
+        let (_dir, repo) = repo_with(&[("release.toml", "[page]\nassets = []\n"), (systems::SHOPFRONTS, &repaired)]);
+        assert_eq!(shopfronts_runner(&repo).map(|f| f.level), Some(super::super::Level::Warn));
+        // A file that installs lyrn for Linux alone cannot just move.
+        let linux_only = SHOPFRONTS.replace("      - shell: pwsh\n        run: irm https://x/tools/install.ps1 | iex\n", "");
+        let (_dir, repo) = repo_with(&[("release.toml", WINDOWS_ONLY), (systems::SHOPFRONTS, &linux_only)]);
+        let finding = shopfronts_runner(&repo).unwrap();
+        assert!(finding.repair.is_none() && finding.fix.as_deref().is_some_and(|f| f.contains("`lyrn upgrade` first")));
     }
 
     /// A job of the repository's own that the tag's check does not wait for

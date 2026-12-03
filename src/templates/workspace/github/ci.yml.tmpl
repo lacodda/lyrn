@@ -24,6 +24,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # What the build needs besides Rust - protoc, NASM - if the repository says.
+      - if: hashFiles('.github/actions/prepare/action.yml') != ''
+        uses: ./.github/actions/prepare
       - name: Format
         run: cargo fmt --check
       # `--workspace` throughout: without it cargo only looks at the default
@@ -58,6 +61,9 @@ jobs:
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
       - uses: Swatinem/rust-cache@v2
+      # What the build needs besides Rust - protoc, NASM - if the repository says.
+      - if: hashFiles('.github/actions/prepare/action.yml') != ''
+        uses: ./.github/actions/prepare
       - name: Build on the declared MSRV
         run: cargo check --workspace --all-targets
 

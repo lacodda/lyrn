@@ -19,6 +19,11 @@ the newest, merging each change into the files as they are now, and
 never changes once a release of lyrn has carried it: a later change to a file of
 the standard is a new version, and a second one in a month is `2026.11.1`.
 
+## 2026.11.7
+
+- Every job of the standard that builds takes the repository's own preparation right after its Rust cache: a step that runs ./.github/actions/prepare while .github/actions/prepare/action.yml is there - protoc, NASM, whatever a build needs besides Rust, said once instead of in every job. `lyrn upgrade` moves the steps a job set up by hand into that action, `lyrn doctor` finds any added beside the hook, and `lyrn ci` runs it.
+- shopfronts.yml installs lyrn on Windows as well as on Linux and macOS, and its `check` job builds the program where it goes out: on Windows for a program whose release attaches only Windows archives, by release.toml's `[page] assets`. `lyrn upgrade` and `lyrn adopt` write the runner so, and `lyrn doctor` holds the file to it.
+
 ## 2026.11.6
 
 - ci.yml ends in one job, `ci`, that needs every other job, runs always and fails if any of them failed: the release tag's ruleset requires it alone, so a matrix that changes no longer makes the next tag wait for a job that does not run. `lyrn repo` requires `ci` alone where the CI has it.

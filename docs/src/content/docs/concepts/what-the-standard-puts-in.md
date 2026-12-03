@@ -46,6 +46,53 @@ the link in `SECURITY.md` to work, and GitHub starts a repository with it off:
 keeps outside the files. Both `SECURITY.md` and the code of conduct say what to
 do if it is not.
 
+## What a build needs besides Rust
+
+Some builds need a program the runner lacks: protoc for a crate that compiles
+protocol buffers, NASM for an image codec. Said in a job of ci.yml, it has to
+be said again in every job that builds, in release.yml and in the shopfronts
+- and the standard's own lines are right beside it, so the next version of the
+standard meets it in every file.
+
+So every job of the standard that builds, right after its Rust cache, takes
+one step of the repository's:
+
+```yaml
+- if: hashFiles('.github/actions/prepare/action.yml') != ''
+  uses: ./.github/actions/prepare
+```
+
+Until `.github/actions/prepare/action.yml` is there the step does not run. Once
+it is, it is a [composite action](https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action)
+holding the preparation once, for every job and every system:
+
+```yaml
+name: Prepare the build
+runs:
+  using: composite
+  steps:
+    - uses: arduino/setup-protoc@v3
+      with:
+        repo-token: ${{ github.token }}
+```
+
+An action reads no `secrets`: the job's token is `github.token`. A step that
+needs a secret of the repository's own stays in its job.
+[`lyrn upgrade`](/reference/upgrade/) moves the steps a job set up by hand into
+the action as it brings the hook, [`lyrn doctor`](/reference/doctor/#standard)
+finds one added beside the hook later, and [`lyrn ci`](/reference/ci/) runs the
+action as a runner would.
+
+## The shopfronts are checked where the program goes out
+
+The shopfronts' check builds the program to read its commands from its own
+`--help`. A program released for Windows alone - every archive release.toml's
+`[page] assets` attaches is a Windows one - is built for that check on Windows:
+on Linux it may not build at all, and if it does, the commands it lists are a
+build nobody downloads. `lyrn adopt` and `lyrn upgrade` write the `check` job's
+`runs-on` from that list, and `lyrn doctor` holds the file to it, so it is a
+fact of the repository, not a line to edit.
+
 ## The gate is one script
 
 `pnpm lint` is eslint, then `tsc --noEmit`, then the tests. CI runs that same

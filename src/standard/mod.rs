@@ -147,6 +147,7 @@ mod tests {
         ("2026.11.3", "f30d85296647eee7"),
         ("2026.11.4", "962291eb78021610"),
         ("2026.11.5", "1ae259c97dfdcb57"),
+        ("2026.11.6", "606ebbf594ca637f"),
     ];
 
     /// The standard the built-in forms write, by form: path, then template.

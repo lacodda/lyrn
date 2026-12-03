@@ -37,6 +37,7 @@ use crate::fail::Recipe;
 use crate::generate::{self, Plan, PlannedFile};
 use crate::naming;
 use crate::repo::{Facts, already_there, decision_log, origin_repo};
+use crate::systems;
 use crate::template::{self, Kind};
 use crate::templates::{self, community, docs, dowel};
 
@@ -125,6 +126,7 @@ pub fn run(args: AdoptArgs) -> Result<(), Box<dyn Error>> {
     let decision = keep_the_decision_s_number(&mut missing, &root, &native.files, &context, &native.manifest)?;
     audit_the_root_workspace(&mut missing, &facts);
     audit_every_lockfile(&mut missing, &root, &repo);
+    check_the_shopfronts_where_the_program_goes(&mut missing, &root);
     // What fitting added is shown as added, even under a path the log's rule
     // had set aside: the next free number can be the standard's own.
     for file in &missing.files {
@@ -292,6 +294,17 @@ fn audit_every_lockfile(missing: &mut Plan, root: &Path, repo: &Repo) {
             executable: false,
         });
     }
+}
+
+/// The shopfronts build the program on the system it goes out for, by the
+/// repository's release.toml: a program for Windows alone is checked on
+/// Windows from its first push.
+fn check_the_shopfronts_where_the_program_goes(missing: &mut Plan, root: &Path) {
+    let Some(file) = missing.files.iter_mut().find(|f| f.path == Path::new(systems::SHOPFRONTS)) else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&file.contents).into_owned();
+    file.contents = systems::with_runner(&text, systems::shopfronts_runner(root)).into_bytes();
 }
 
 fn plural(count: usize) -> String {

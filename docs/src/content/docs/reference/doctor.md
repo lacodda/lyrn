@@ -103,6 +103,24 @@ Such a job fails the rule, and `--fix` lists every job under the `ci` job's
 `needs`, in the order the file has them. `lyrn upgrade` writes the list that
 way too.
 
+A job that takes the standard's hook - the step that runs
+`./.github/actions/prepare` - and still sets up its build by hand beside it,
+with an action the standard does not use (`arduino/setup-protoc`) or a package
+install of its own, warns: the preparation is said once, in
+`.github/actions/prepare/action.yml`, and the copy in the job is a line the
+standard's next change collides with. `--fix` takes the steps out of every job
+and puts them in the action, the job's `secrets.GITHUB_TOKEN` as the action
+reads it, `github.token`. A step needing a secret of the repository's own stays
+where it is: an action reads no secrets.
+
+The `check` job of `.github/workflows/shopfronts.yml` builds the program on the
+system it goes out for, by release.toml's `[page] assets`. A program released
+for Windows alone checked on another system fails; one released beyond Windows
+checked on Windows warns. `--fix` sets the job's `runs-on`, once the file
+installs lyrn on that system - a file from before the standard 2026.11.7 takes
+`lyrn upgrade` first. A `runs-on` written as an expression is the repository's
+own choice and is left alone.
+
 ### changelog
 
 Every release in `CHANGELOG.md` starts after a blank line. git-cliff writes the

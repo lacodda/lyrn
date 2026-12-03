@@ -19,3 +19,15 @@ and a job it does not wait for is one a tag goes out over, red. The standard
 names the jobs it writes; a job the repository adds - a frontend, a docs
 build - has to be named too. `lyrn doctor --fix` and `lyrn upgrade` list
 every job of the file under the `ci` job's `needs`.
+
+A build that needs a program besides Rust - protoc, NASM - says so once, in
+.github/actions/prepare/action.yml, which the standard's hook runs right after
+the Rust cache in every job that builds. One repository set protoc up by hand
+in every job, and each new version of the standard met those lines and stopped
+on a conflict in each. A step added by hand beside the hook warns, and
+`lyrn doctor --fix` moves it into the action.
+
+The shopfronts' check builds the program on the system it goes out for, by
+release.toml's `[page] assets`: a program for Windows alone was checked on
+Linux, where its codec needed NASM and the commands it listed were a build
+nobody downloads.

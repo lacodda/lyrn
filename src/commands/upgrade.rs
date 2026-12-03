@@ -40,8 +40,10 @@ use crate::generate::{self, Plan};
 use crate::host;
 use crate::model::Form;
 use crate::out;
+use crate::prepare;
 use crate::repo::{Facts, already_there, origin_repo};
 use crate::standard::{self, Revision};
+use crate::systems;
 use crate::template::{self, Kind, Origin, Spec, github};
 use crate::templates;
 
@@ -456,6 +458,8 @@ enum Action {
     Conflict(usize),
     /// The standard no longer writes it, and the repository had not changed it.
     Remove,
+    /// The hook's action, holding what the jobs prepared by hand - and what.
+    Hook(String),
     /// Left as it is, and why.
     Keep(String),
 }
@@ -515,6 +519,8 @@ fn plan(root: &Path, old: &Plan, new: &Plan, from: &str, to: &str) -> Result<Vec
     paths.dedup();
 
     let mut steps = Vec::new();
+    let standard = prepare::Standard::read();
+    let mut prepared: Vec<prepare::Hand> = Vec::new();
     for path in paths {
         if NEVER_MERGED.iter().any(|p| Path::new(p) == path) {
             continue;
@@ -542,6 +548,10 @@ fn plan(root: &Path, old: &Plan, new: &Plan, from: &str, to: &str) -> Result<Vec
                 // a word only when the standard changed what it keeps instead.
                 Some(note) if base.as_deref() != Some(theirs.as_str()) => steps.push(step(Action::Keep(note), "", None)),
                 Some(_) => {}
+                // The shopfronts go where the program does from the first.
+                None if path == Path::new(systems::SHOPFRONTS) => {
+                    steps.push(step(Action::Add, "", Some(systems::with_runner(&theirs, systems::shopfronts_runner(root)))))
+                }
                 None => steps.push(step(Action::Add, "", Some(theirs))),
             },
             (base, Some(ours), Some(theirs)) if path == Path::new(CHANGELOG) => {
@@ -572,12 +582,29 @@ fn plan(root: &Path, old: &Plan, new: &Plan, from: &str, to: &str) -> Result<Vec
                     continue;
                 }
                 let base = base.unwrap_or_default();
-                let mut merged = merge(&base, &ours, &theirs, from, to);
+                // What a job prepared its build with by hand, where the
+                // standard now gives that job the hook, goes into the hook's
+                // action first: the merge then meets the standard's own lines
+                // there, and the action runs the steps where they were.
+                let hooked = prepare::hooked_jobs(&theirs);
+                let mine = match prepare::take_out(&ours, &|job| hooked.iter().any(|j| j == job), &standard) {
+                    Some((kept, hands)) => {
+                        prepare::gather(&mut prepared, hands);
+                        kept
+                    }
+                    None => ours.clone(),
+                };
+                let mut merged = merge(&base, &mine, &theirs, from, to);
                 // The standard's list of the jobs a tag waits for names the
                 // standard's jobs; the repository's own came through the
                 // merge beside them, and the list has to name them too.
                 if merged.conflicts == 0 && path == Path::new(summary::FILE) {
                     merged.text = summary::wait_for_every_job(&merged.text);
+                }
+                // The shopfronts build the program where it goes out: a fact
+                // of release.toml, not a line of the standard's.
+                if merged.conflicts == 0 && path == Path::new(systems::SHOPFRONTS) {
+                    merged.text = systems::with_runner(&merged.text, systems::shopfronts_runner(root));
                 }
                 if merged.conflicts > 0 {
                     steps.push(step(Action::Conflict(merged.conflicts), &ours, Some(merged.text)));
@@ -589,6 +616,35 @@ fn plan(root: &Path, old: &Plan, new: &Plan, from: &str, to: &str) -> Result<Vec
                     steps.push(step(Action::Merge, &ours, Some(merged.text)));
                 }
             }
+        }
+    }
+    if !prepared.is_empty() {
+        let path = PathBuf::from(prepare::ACTION);
+        let existing = std::fs::read_to_string(root.join(&path)).ok().map(|t| t.replace("\r\n", "\n"));
+        let after = match &existing {
+            Some(text) => prepare::add_to(text, &prepared),
+            None => prepare::action(&prepared),
+        };
+        if existing.as_deref() != Some(after.as_str()) {
+            let mut jobs: Vec<&String> = prepared.iter().flat_map(|h| &h.jobs).collect();
+            jobs.sort();
+            jobs.dedup();
+            let what: Vec<&str> = prepared.iter().map(|h| h.what.as_str()).collect();
+            steps.push(Step {
+                path,
+                action: Action::Hook(format!(
+                    "the build's preparation, from {} that set it up by hand: {}",
+                    if jobs.len() == 1 {
+                        "1 job".to_string()
+                    } else {
+                        format!("{} jobs", jobs.len())
+                    },
+                    what.join(", ")
+                )),
+                crlf: existing.as_deref().is_some_and(|t| t.contains("\r\n")),
+                before: existing.unwrap_or_default(),
+                after: Some(after),
+            });
         }
     }
     Ok(steps)
@@ -700,6 +756,7 @@ fn summary(steps: &[Step]) -> String {
             Action::Conflict(n) => format!("needs a hand: both changed the same lines in {n} places"),
             Action::Remove => "removed: the standard no longer writes it".to_string(),
             Action::Keep(why) => format!("kept: {why}"),
+            Action::Hook(what) => what.clone(),
         };
         out.push_str(&format!("  {:width$}  {what}\n", posix(&step.path)));
     }
@@ -881,6 +938,51 @@ mod tests {
                 "{form}: lyrn.toml does not say the standard it now carries"
             );
         }
+    }
+
+    /// austeris' case and nitid's at once. protoc set up by hand after the
+    /// cache, in the jobs the standard now gives the hook, goes into the hook's
+    /// action rather than into a conflict, the job's token as an action reads
+    /// it; and a program released for Windows alone has its shopfronts
+    /// checked on Windows.
+    #[test]
+    fn hand_preparation_becomes_the_hook_and_the_shopfronts_go_where_the_program_does() {
+        let to = standard::current();
+        let (dir, old, new) = on_the_oldest(Form::Cli);
+        let root = dir.path();
+        let ci = Path::new(summary::FILE);
+        let protoc = "      - uses: arduino/setup-protoc@v3\n        with:\n          repo-token: ${{ secrets.GITHUB_TOKEN }}\n";
+        let by_hand = read(root, ci).unwrap().replace(
+            "      - uses: Swatinem/rust-cache@v2\n",
+            &format!("      - uses: Swatinem/rust-cache@v2\n{protoc}"),
+        );
+        let jobs = by_hand.matches("setup-protoc").count();
+        assert!(jobs >= 2, "{by_hand}");
+        std::fs::write(root.join(ci), &by_hand).unwrap();
+        std::fs::write(root.join("release.toml"), "[page]\nassets = [\"demo-app-{tag}-x86_64-pc-windows-msvc.zip\"]\n").unwrap();
+
+        let steps = plan(root, &old, &new, &format!("standard {OLDEST}"), &format!("standard {to}")).unwrap();
+        let step = |path: &str| steps.iter().find(|s| s.path == Path::new(path)).unwrap_or_else(|| panic!("no step for {path}"));
+        let merged = step(summary::FILE);
+        assert!(!matches!(merged.action, Action::Conflict(_)), "{:?}", merged.after);
+        let after = merged.after.as_deref().unwrap();
+        assert!(!after.contains("setup-protoc"), "{after}");
+        assert_eq!(
+            Some(after.to_string()),
+            new.files.iter().find(|f| f.path == ci).map(text),
+            "the merge met nothing but the standard's lines"
+        );
+        let hook = step(prepare::ACTION);
+        assert!(
+            matches!(&hook.action, Action::Hook(what) if what.contains("arduino/setup-protoc") && what.contains(&format!("{jobs} jobs"))),
+            "{:?}",
+            hook.action
+        );
+        let action = hook.after.as_deref().unwrap();
+        assert_eq!(action.matches("setup-protoc").count(), 1, "{action}");
+        assert!(action.contains("repo-token: ${{ github.token }}"), "{action}");
+        let shopfronts = step(systems::SHOPFRONTS).after.as_deref().unwrap();
+        assert_eq!(systems::runner_of(shopfronts).as_deref(), Some("windows-latest"), "{shopfronts}");
     }
 
     /// The repository's own line, on top of each file the standard changes,

@@ -68,6 +68,21 @@ out of the merge waiting for every other job of the file, the repository's own
 included: the standard's list names only the jobs the standard writes, and a
 `frontend` it did not write would otherwise go unwaited for.
 
+A job the standard now gives its hook - the step that runs
+`./.github/actions/prepare` right after the Rust cache - may have set up its
+build by hand on that very spot: protoc, NASM, a package install. Merged as it
+is, that is the same lines changed on both sides in every job. So before the
+merge those steps leave the jobs for `.github/actions/prepare/action.yml`, said
+once however many jobs had them, and the merge meets nothing but the standard's
+lines; the step list names them. A step that needs a secret of the
+repository's own stays in its job, since an action reads no secrets. A
+release.yml the standard does not merge keeps its own until a person moves it.
+
+The shopfronts' `check` job comes out running where the program goes out - on
+Windows for a program whose release attaches only Windows archives - whatever
+the file said before; see
+[what the standard puts in](/concepts/what-the-standard-puts-in/).
+
 ## Where both changed the same lines
 
 The file gets the markers git uses, with the three versions named:
