@@ -254,9 +254,12 @@ puts on the PATH; a homepage other than the manifests' is one to look at.
 
 A list is held to the program where the shopfronts send a reader to it - a
 `brew install` or a `scoop install` in the README or on a page of the site -
-and nowhere else. A program for Windows alone has nothing to put in a tap, and
-one installed only by its own script has neither: the check says so and is not
-applicable, rather than failing on a list nobody meant it to be in.
+and nowhere else. A program installed only by its own script has neither: the
+check says so and is not applicable, rather than failing on a list nobody meant
+it to be in. A program for Windows alone - every archive `[page] assets` names
+is a Windows one - has nothing for Homebrew, which installs on macOS and Linux:
+a `brew install` in its shopfronts fails without the tap being asked, since no
+entry there would make the promise one anybody can keep.
 
 The name is the one the release page's archives begin with -
 `relay-server-{tag}-<target>.tar.gz` in `[page] assets` - since that is what

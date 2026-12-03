@@ -29,12 +29,26 @@ pub fn check(repo: &Repo, product: &Product) -> Outcome {
     if !installs_a_program(&repo.root) {
         return Outcome::Skip("release.toml has no [post.install]: no program here to install".to_string());
     }
-    let promised: Vec<&(&str, &str, &str)> = SHELVES.iter().filter(|(_, _, says)| promises(repo, says)).collect();
+    let mut promised: Vec<&(&str, &str, &str)> = SHELVES.iter().filter(|(_, _, says)| promises(repo, says)).collect();
     if promised.is_empty() {
         return Outcome::Skip("the README and the site install it from neither a tap nor a bucket".to_string());
     }
+    // Homebrew installs on macOS and Linux: for a program released for
+    // Windows alone the promise is one nobody can keep, whatever the tap says.
+    let mut unkeepable = Vec::new();
+    if crate::systems::windows_only(&repo.root) && promised.iter().any(|(shelf, _, _)| *shelf == "homebrew-tap") {
+        unkeepable.push(
+            Finding::fail("the shopfronts say `brew install`, and release.toml sends the program out for Windows alone: Homebrew has nothing to install")
+                .fix("take `brew install` out of the README and the site; a Windows program installs by Scoop or its installer"),
+        );
+        promised.retain(|(shelf, _, _)| *shelf != "homebrew-tap");
+        if promised.is_empty() {
+            return Outcome::Found(unkeepable);
+        }
+    }
     let Some(slug) = product.github.as_deref() else {
-        return Outcome::Found(vec![Finding::fail("no GitHub repository is named here, so there is no owner's tap to look in")]);
+        unkeepable.push(Finding::fail("no GitHub repository is named here, so there is no owner's tap to look in"));
+        return Outcome::Found(unkeepable);
     };
     let owner = slug.split('/').next().unwrap_or(slug);
     let entry = entry(repo, product, slug);
@@ -47,7 +61,14 @@ pub fn check(repo: &Repo, product: &Product) -> Outcome {
             (list.clone(), install, crate::registries::package_list(&list))
         })
         .collect();
-    judge(product, slug, &entry, lists)
+    match judge(product, slug, &entry, lists) {
+        Outcome::Pass(_) if !unkeepable.is_empty() => Outcome::Found(unkeepable),
+        Outcome::Found(findings) => {
+            unkeepable.extend(findings);
+            Outcome::Found(unkeepable)
+        }
+        other => other,
+    }
 }
 
 /// Whether the README or a page of the site tells a reader to install with
@@ -238,6 +259,39 @@ mod tests {
             ("owner/homebrew-tap".into(), "brew install owner/tap/demo".into(), tap),
             ("owner/scoop-bucket".into(), "scoop install demo".into(), bucket),
         ]
+    }
+
+    /// A program for Windows alone has nothing for Homebrew: a `brew install`
+    /// in its README fails as a promise, without asking the tap at all.
+    #[test]
+    fn brew_is_no_promise_for_a_program_for_windows_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("release.toml"),
+            "[page]\nassets = [\"demo-{tag}-x86_64-pc-windows-msvc.zip\"]\n\n[post.install]\nbin = \"demo\"\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("README.md"), "# demo\n\n    brew install owner/tap/demo\n").unwrap();
+        let repo = Repo::on_disk(root);
+        let Outcome::Found(findings) = check(&repo, &product()) else {
+            panic!("a brew promise for a Windows program passed");
+        };
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].what.contains("for Windows alone: Homebrew has nothing to install"), "{findings:?}");
+
+        // The same README for a program that goes out for macOS too asks the
+        // tap - here, past the promise, for a repository nobody named.
+        std::fs::write(
+            root.join("release.toml"),
+            "[page]\nassets = [\"demo-{tag}-aarch64-apple-darwin.tar.gz\"]\n\n[post.install]\nbin = \"demo\"\n",
+        )
+        .unwrap();
+        let unnamed = Product { github: None, ..product() };
+        let Outcome::Found(findings) = check(&Repo::on_disk(root), &unnamed) else {
+            panic!()
+        };
+        assert!(!findings.iter().any(|f| f.what.contains("Windows alone")), "{findings:?}");
     }
 
     /// A workspace named after the product whose program is another crate's:
