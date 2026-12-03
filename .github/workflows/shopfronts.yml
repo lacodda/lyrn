@@ -19,6 +19,9 @@ jobs:
       # builds the program.
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # What the build needs besides Rust - protoc, NASM - if the repository says.
+      - if: hashFiles('.github/actions/prepare/action.yml') != ''
+        uses: ./.github/actions/prepare
       # lyrn is held by the lyrn being pushed, not by a release: the version
       # the standard installs elsewhere is not out until this commit's tag.
       - name: Check the shopfronts
