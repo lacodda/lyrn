@@ -162,6 +162,7 @@ error, never an empty string. What there is:
 | `accent` | The accent colour, `#rrggbb` |
 | `mark` | `chosen`, or `placeholder` while the project has no mark |
 | `author` | Who LICENSE names |
+| `mailmap_owner` | The first line of `.mailmap`: `Name <address>` by the global git identity, or a comment when there is none |
 | `repo`, `owner`, `repo_name` | `owner/name`, and its two halves |
 | `form` | The form |
 | `year`, `date` | Today, as `2026` and `2026-09-30` |

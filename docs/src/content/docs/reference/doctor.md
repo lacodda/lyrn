@@ -298,7 +298,11 @@ Grace Hopper <grace@example.com>
 
 Pushed history is never rewritten for this - `.mailmap` is git's own file for
 saying who is who, and GitHub and `git log` read it. On CI, where a runner has
-no identity of its own, `.mailmap` is the whole list.
+no identity of its own, `.mailmap` is the whole list - which is why every
+repository `lyrn new` starts, `lyrn adopt` takes on or `lyrn upgrade` brings to
+the standard 2026.12 has one naming its author from the first commit. A
+`.mailmap` that names nobody, only comments, holds nothing: with no identity
+either, the rule has no one to hold the history to and says so.
 
 ### identity
 

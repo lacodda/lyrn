@@ -45,6 +45,7 @@ fn only_what_is_missing_is_added_and_nothing_is_replaced() {
         ".editorconfig",
         ".gitattributes",
         ".gitignore",
+        ".mailmap",
         ".github/workflows/ci.yml",
         "lyrn.toml",
     ] {

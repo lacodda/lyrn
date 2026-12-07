@@ -350,6 +350,53 @@ fn the_identity_this_machine_commits_as_is_held_to_the_global_one() {
     assert!(report.contains("- identity   a CI runner has no identity"), "{report}");
 }
 
+/// A project lyrn starts names its author in `.mailmap` from the first
+/// commit, so on CI - where the runner has no identity and the file is the
+/// whole list - the history is held to somebody, rather than the rule
+/// skipping for want of one. Where no identity was set, the file says so in
+/// a comment and holds nobody.
+#[test]
+fn a_project_lyrn_starts_is_held_to_its_author_on_ci() {
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("demo-app");
+    machine
+        .lyrn()
+        .args(["new", "demo-app", "--form", "cli", "--yes", "--no-hooks", "--repo", "owner/demo-app", "--path"])
+        .arg(&root)
+        .assert()
+        .success();
+    let mailmap = fs::read_to_string(root.join(".mailmap")).unwrap();
+    assert!(mailmap.lines().any(|l| l == format!("{OWNER_NAME} <{OWNER_EMAIL}>")), "{mailmap}");
+    machine.git(&root, &["init", "--quiet"]);
+    machine.commit(&root, "feat: start", None);
+
+    let on_ci = |root: &Path| {
+        let out = machine.lyrn().env("CI", "true").arg("doctor").arg(root).output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let report = on_ci(&root);
+    assert!(report.contains("✓ authors"), "{report}");
+
+    machine.commit(&root, "fix: a stranger's", Some(("Mallory", "mallory@example.com")));
+    let report = on_ci(&root);
+    assert!(
+        report.contains("✗ authors") && report.contains("`Mallory <mallory@example.com>` wrote 1 commit"),
+        "{report}"
+    );
+
+    // With no identity to name, nobody is named.
+    let bare = Machine::bare();
+    let elsewhere = dir.path().join("nameless");
+    bare.lyrn()
+        .args(["new", "nameless", "--form", "cli", "--yes", "--no-hooks", "--repo", "owner/nameless", "--path"])
+        .arg(&elsewhere)
+        .assert()
+        .success();
+    let mailmap = fs::read_to_string(elsewhere.join(".mailmap")).unwrap();
+    assert!(mailmap.lines().all(|l| l.is_empty() || l.starts_with('#')), "{mailmap}");
+}
+
 #[test]
 fn a_machine_with_nothing_configured_is_told_so() {
     let machine = Machine::bare();

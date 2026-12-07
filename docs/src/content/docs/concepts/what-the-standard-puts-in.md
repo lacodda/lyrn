@@ -15,6 +15,7 @@ is there because leaving it out costs more later.
 | `docs/adr/` | Decisions outlive the conversation that produced them |
 | `.editorconfig` | Indentation stops being a matter of whose editor opened the file |
 | `.gitattributes` | `eol=lf`, so a tool that rewrites a file to CRLF cannot hide the real change in the diff |
+| `.mailmap` | Who is who in the history, starting with the author: pushed commits are never rewritten, so an old alias is mapped here, and on CI - where a runner has no identity - [`lyrn doctor`](/reference/doctor/#authors) holds every author to this list |
 | `components.json` | `shadcn add` knows where to copy a dowel primitive |
 | `lyrn.toml` | What this was generated from, the [version of the standard](/concepts/the-standard-by-version/) it carries and whether it has a mark yet, for [`lyrn doctor`](/reference/doctor/) and [`lyrn upgrade`](/reference/upgrade/) |
 | `CONTRIBUTING.md` | The gate, where things live, how commits are written - so the README can stay a shopfront |

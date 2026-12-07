@@ -15,6 +15,9 @@ mod common;
 
 const OLDEST: &str = "2026.10";
 
+/// A `.mailmap` a repository kept before the standard brought one.
+const OWN_MAILMAP: &str = "Ada Lovelace <ada@example.com> countess <old@example.com>\n";
+
 /// The standard the templates write now, read from them.
 fn current() -> String {
     let manifest: toml::Table = toml::from_str(include_str!("../src/templates/cli/template.toml")).unwrap();
@@ -110,6 +113,8 @@ impl Machine {
             .collect();
         fs::write(root.join("lyrn.toml"), older).unwrap();
         fs::remove_file(root.join(".github/workflows/shopfronts.yml")).unwrap();
+        // A list of who is who of its own, kept before the standard had one.
+        fs::write(root.join(".mailmap"), OWN_MAILMAP).unwrap();
         self.git(&root, &["init", "--quiet"]);
         self.git(&root, &["add", "-A"]);
         self.git(&root, &["commit", "--quiet", "--no-verify", "-m", "feat: start"]);
@@ -168,6 +173,9 @@ fn an_older_standard_is_caught_up_with_in_one_commit() {
     assert!(fs::read_to_string(root.join("lyrn.toml")).unwrap().contains(&format!("standard = \"{to}\"")));
     let workflow = fs::read_to_string(root.join(".github/workflows/shopfronts.yml")).unwrap();
     assert!(workflow.contains(&format!("LYRN_VERSION=v{}", env!("CARGO_PKG_VERSION"))), "{workflow}");
+    // The standard brings a .mailmap where there is none, and never merges
+    // its own into a list that names people already.
+    assert_eq!(fs::read_to_string(root.join(".mailmap")).unwrap(), OWN_MAILMAP);
 
     // Caught up is caught up.
     let (report, passed) = machine.upgrade(&root, &["--yes"]);

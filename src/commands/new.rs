@@ -117,6 +117,7 @@ pub fn build_context(wanted: &Wanted, native: &Native, origin: &Origin, interact
         Some(value) => value.clone(),
         None => git_identity("user.name").unwrap_or_else(|| "The author".to_string()),
     };
+    let mailmap_owner = mailmap_owner(identity.author.clone().or_else(|| git_identity("user.name")), git_identity("user.email"));
 
     // Resolved once: the lookup can spawn `gh`, and it is asked for twice.
     let repo = repo(args.name, identity.repo.as_deref());
@@ -149,6 +150,7 @@ pub fn build_context(wanted: &Wanted, native: &Native, origin: &Origin, interact
         .set("accent", accent)
         .set("mark", if mark_chosen { "chosen" } else { "placeholder" })
         .set("author", author)
+        .set("mailmap_owner", mailmap_owner)
         .set("form", args.form.as_str())
         .set("year", current_year())
         .set("date", current_date())
@@ -898,6 +900,18 @@ fn msrv() -> String {
     // `std::io::pipe`, which came in 1.87; without a toolchain to ask, say
     // the floor rather than inventing a number.
     measured.unwrap_or_else(|| "1.87".to_string())
+}
+
+/// The line of `.mailmap` that names the person the repository starts with:
+/// the history is held to it on CI, where a runner has no identity of its
+/// own and `lyrn doctor` reads the file as the whole list. Without both a
+/// name and an address there is nobody to name, and the line says so rather
+/// than inventing an address.
+fn mailmap_owner(name: Option<String>, email: Option<String>) -> String {
+    match (name, email) {
+        (Some(name), Some(email)) => format!("{name} <{email}>"),
+        _ => "# Nobody yet: no git identity was set where lyrn wrote this file - put yours here.".to_string(),
+    }
 }
 
 pub fn git_config(key: &str) -> Option<String> {

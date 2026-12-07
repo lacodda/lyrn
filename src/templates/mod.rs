@@ -80,6 +80,7 @@ pub const STANDARD: &[&str] = &[
     ".editorconfig",
     ".gitattributes",
     ".gitignore",
+    ".mailmap",
     ".github/workflows/ci.yml",
     ".github/workflows/audit.yml",
     ".github/workflows/shopfronts.yml",

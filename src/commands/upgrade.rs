@@ -554,6 +554,10 @@ fn plan(root: &Path, old: &Plan, new: &Plan, from: &str, to: &str) -> Result<Vec
                 }
                 None => steps.push(step(Action::Add, "", Some(theirs))),
             },
+            // Who is who in the history is the repository's own list: the
+            // standard brings the file where there is none, and never merges
+            // its example into one that names people already.
+            (_, Some(_), Some(_)) if path == Path::new(".mailmap") => {}
             (base, Some(ours), Some(theirs)) if path == Path::new(CHANGELOG) => {
                 if keeps_its_own_header(root, &ours, base.as_deref(), text(old, Path::new(CLIFF)).as_deref()) {
                     continue;

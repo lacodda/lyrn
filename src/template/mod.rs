@@ -38,6 +38,9 @@ pub const VARIABLES: &[&str] = &[
     "accent",
     "mark",
     "author",
+    // The first line of `.mailmap`: the author and their address, or a
+    // comment saying there was no identity to name.
+    "mailmap_owner",
     "form",
     "year",
     "date",

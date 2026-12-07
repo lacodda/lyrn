@@ -17,6 +17,7 @@ standard every repository carries whatever its code does:
 | `LICENSE` | MIT, in the author's name |
 | `CHANGELOG.md`, `cliff.toml` | A changelog generated from Conventional Commits |
 | `.editorconfig`, `.gitattributes`, `.gitignore` | How files are written and kept |
+| `.mailmap` | Who is who in the history, starting with you, by the global git identity |
 | `.github/workflows/ci.yml` | The gate the form runs: lint, types, tests, build |
 | `.github/workflows/audit.yml` | Published advisories and licenses, on every push and every Monday |
 | `.github/workflows/shopfronts.yml` | [`lyrn check`](/reference/check/) on every push: the README, the manifests and the site agree |
@@ -83,7 +84,7 @@ The tree shown before writing says which files are kept and why:
 
 ```console
 $ lyrn adopt --dry-run
-Would add 19 files to `.` as a `cli` project; 3 of its standard are already there:
+Would add 20 files to `.` as a `cli` project; 3 of its standard are already there:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/
@@ -103,6 +104,7 @@ Would add 19 files to `.` as a `cli` project; 3 of its standard are already ther
   ├── .editorconfig
   ├── .gitattributes
   ├── .gitignore  (already there)
+  ├── .mailmap
   ├── CHANGELOG.md
   ├── CODE_OF_CONDUCT.md
   ├── LICENSE  (`LICENSE.md` is there)

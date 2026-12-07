@@ -72,6 +72,7 @@ pub fn sources(form: Form) -> Vec<SourceFile> {
         text("SECURITY.md", include_str!("community/SECURITY.md.tmpl")),
         text("CODE_OF_CONDUCT.md", include_str!("community/CODE_OF_CONDUCT.md.tmpl")),
         text("llms.txt", include_str!("community/llms.txt.tmpl")),
+        text(".mailmap", include_str!("community/mailmap.tmpl")),
         text(
             ".github/ISSUE_TEMPLATE/bug_report.yml",
             include_str!("community/github/ISSUE_TEMPLATE/bug_report.yml.tmpl"),

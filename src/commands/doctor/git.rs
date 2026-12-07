@@ -172,6 +172,11 @@ impl Mailmap {
         Mailmap { entries }
     }
 
+    /// Whether the map names nobody: no file, or only comments.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Who `identity` is, once the map has been applied. An entry naming the
     /// commit's name as well as its address wins over one naming the address
     /// alone, as in git.
@@ -215,6 +220,12 @@ mod tests {
         assert_eq!(Identity::parse("Ada Lovelace <ada@example.com>"), Some(who("Ada Lovelace", "ada@example.com")));
         assert_eq!(Identity::parse("  <ada@example.com> "), Some(who("", "ada@example.com")));
         assert_eq!(Identity::parse("Ada Lovelace"), None);
+    }
+
+    #[test]
+    fn a_mailmap_of_comments_names_nobody() {
+        assert!(Mailmap::parse("# Who is who\n#     Your Name <you@example.com>\n\n").is_empty());
+        assert!(!Mailmap::parse("# Who is who\nAda Lovelace <ada@example.com>\n").is_empty());
     }
 
     #[test]

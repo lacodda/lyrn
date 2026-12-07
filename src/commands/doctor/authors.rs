@@ -35,10 +35,11 @@ pub fn check(repo: &Repo) -> Outcome {
             },
         }
     };
-    let mailmap_text = repo.read_text(".mailmap").unwrap_or_default();
-    let mailmap = Mailmap::parse(&mailmap_text);
-    if owner.is_none() && mailmap_text.trim().is_empty() {
-        return Outcome::Skip("no git identity on this machine and no .mailmap to hold the history to".to_string());
+    let mailmap = Mailmap::parse(&repo.read_text(".mailmap").unwrap_or_default());
+    // A file of comments names nobody: the one `lyrn new` writes where no
+    // identity was set says so in a comment, and holds nothing.
+    if owner.is_none() && mailmap.is_empty() {
+        return Outcome::Skip("no git identity on this machine and no .mailmap that names anyone to hold the history to".to_string());
     }
 
     let log = git
