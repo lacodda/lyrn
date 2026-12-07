@@ -534,6 +534,9 @@ pub fn generate_project(name: &str, template: &Template, project: &ProjectArgs, 
 
     if !project.no_hooks {
         run_hooks(&planned.hooks, root, in_a_repository)?;
+        if adds {
+            write_command_pages(root);
+        }
         register_with_turnout(plan, root);
         if let Some(form) = planned.form.filter(|f| f.placement() == Placement::NewDirectory) {
             record_in_rigger(name, form.shape(&project.with), root);
@@ -546,6 +549,30 @@ pub fn generate_project(name: &str, template: &Template, project: &ProjectArgs, 
         None => print_cargo_next_steps(plan, root, uncommitted),
     }
     Ok(())
+}
+
+/// A site added to a repository that builds a command-line program has a page
+/// for every command from the start, written from the program's own `--help`
+/// as `lyrn docs ref` writes it, so the site passes `lyrn check` and `lyrn
+/// docs check` as it lands, rather than failing both until someone writes
+/// the reference by hand. Not a step the generation stands or falls by: a
+/// program that does not build yet gets its pages from `lyrn docs ref` once
+/// it does.
+fn write_command_pages(root: &Path) {
+    if !builds_a_program(root) {
+        return;
+    }
+    step!("Writing a page for every command, from the program's own --help:");
+    if let Err(reason) = crate::commands::docs::reference(None, Some(root.to_path_buf())) {
+        step!("Not written: {reason}. `lyrn docs ref` writes them once the program builds.");
+    }
+}
+
+/// Whether the repository builds a command-line program whose `--help` the
+/// reference can be written from.
+fn builds_a_program(root: &Path) -> bool {
+    let repo = crate::commands::doctor::Repo::on_disk(root);
+    !crate::commands::check::product::Product::read(&repo).programs().is_empty()
 }
 
 /// A project that describes itself to turnout is put into its catalog: the
@@ -742,6 +769,11 @@ fn print_next_steps(name: &str, form: Form, project: &ProjectArgs, root: &Path, 
         Form::Docs => {
             if args.no_hooks {
                 step!("  pnpm install");
+                // Written as a step of the generation, which --no-hooks left
+                // out with the install: the program has to be built first.
+                if builds_a_program(root) {
+                    step!("  lyrn docs ref    # a page for every command, from its --help");
+                }
             }
             step!("  pnpm dev");
             // Pages is off in a new repository, and the workflow's deploy job

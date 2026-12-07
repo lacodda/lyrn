@@ -87,6 +87,11 @@ lyrn docs check: ~/lyrn, the site in docs/
 A program of flags alone, a site with no sidebar set and a repository with no
 program skip what does not apply to them.
 
+Since the standard 2026.12, `.github/workflows/shopfronts.yml` runs it on every
+push after `lyrn check`, wherever the repository has a site. A site the docs
+form adds to a repository with a program starts with a page for every command,
+so it passes from its first commit.
+
 ## lyrn docs dev
 
 Runs `pnpm dev` where the site lives, after `pnpm install` if it has not been

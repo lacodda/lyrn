@@ -73,7 +73,7 @@ fn write_page(root: &Path, path: &str, text: &str) -> Result<(), Box<dyn Error>>
 // --- ref -------------------------------------------------------------------
 
 /// A page for the named command, or for every command with no page yet.
-fn reference(command: Option<&str>, path: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
+pub fn reference(command: Option<&str>, path: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     let repo = repo_at(path)?;
     let site = site_of(&repo)?;
     let product = Product::read(&repo);

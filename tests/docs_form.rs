@@ -214,11 +214,18 @@ fn a_site_is_drawn_from_the_masters_the_repository_keeps() {
         .arg(&root)
         .assert()
         .success();
-    common::lyrn()
+    let added = common::lyrn()
         .current_dir(&root)
         .args(["new", "demo-tool", "--form", "docs", "--yes", "--no-hooks"])
         .assert()
-        .success();
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    // Without the hooks the program is not built, so its pages are a step
+    // still to take - said, beside the install that was left out too.
+    let said = String::from_utf8_lossy(&added);
+    assert!(said.contains("lyrn docs ref"), "{said}");
     for (copy, master) in [
         ("docs/public/favicon.svg", "assets/logo-s.svg"),
         ("docs/src/assets/logo.svg", "assets/logo.svg"),

@@ -544,6 +544,7 @@ Added 21 files in `.`.
 | --- | --- |
 | Site | Astro and Starlight, a pnpm project of its own under `docs/` |
 | Pages | A front page, Getting Started, a guide and a reference page to replace |
+| Commands | In a repository that builds a command-line program, a page for every command, written from the program's own `--help` as [`lyrn docs ref`](/reference/docs/) writes it - so the site passes `lyrn check` and `lyrn docs check` from the start |
 | For agents | `llms.txt`, `llms-full.txt` and a `.md` twin of every page |
 | Checks | The site's address, and every internal link against it |
 | The mark | The site's header, favicon and touch icon, which `lyrn assets` draws again from the masters |

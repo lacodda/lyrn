@@ -19,3 +19,10 @@
           Add-Content $env:GITHUB_PATH $env:LYRN_INSTALL_DIR
       - name: Check the shopfronts
         run: lyrn check
+      # Further than the shopfronts, where the repository has a documentation
+      # site: every command, subcommand and flag on a page, and every link
+      # inside the site answering. The docs form writes a page for every
+      # command from the program's own `--help`, so a site it adds passes.
+      - name: Hold the site to the program
+        if: hashFiles('**/astro.config.mjs') != ''
+        run: lyrn docs check
