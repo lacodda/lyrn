@@ -49,7 +49,7 @@ irm https://raw.githubusercontent.com/lacodda/lyrn/main/tools/install.ps1 | iex
 
 ```console
 $ lyrn new demo-app --accent kilna
-Created 50 files in `demo-app`.
+Created 49 files in `demo-app`.
 Installing dependencies... done
 Starting the repository... done
 Staging the first commit... done
@@ -82,7 +82,7 @@ Nothing has to be written to find out what would be:
 
 ```console
 $ lyrn new demo-app --dry-run
-Would create 50 files in `demo-app`:
+Would create 49 files in `demo-app`:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/

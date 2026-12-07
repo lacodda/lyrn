@@ -52,16 +52,20 @@ tree. With someone at the terminal, lyrn shows it and asks before writing:
 ```console
 $ lyrn new demo-app --accent kilna
 
-Will create 27 files in `demo-app`:
+Will create 49 files in `demo-app`:
 
   ├── .github/
-  │   └── workflows/
-  │       └── ci.yml
-  ├── src/
-  │   ├── components/
-  │   │   └── ui/
-  │   │       └── button.tsx
-  │   ├── App.tsx
+  │   ├── ISSUE_TEMPLATE/
+  │   │   ├── bug_report.yml
+  │   │   ├── config.yml
+  │   │   └── feature_request.yml
+  │   ├── workflows/
+  │   │   ├── audit.yml
+  │   │   ├── ci.yml
+  │   │   ├── release.yml
+  │   │   └── shopfronts.yml
+  │   ├── pull_request_template.md
+  │   └── release-notes.md
   ...
   └── vitest.config.ts
 
