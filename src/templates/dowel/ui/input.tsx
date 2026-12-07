@@ -21,7 +21,10 @@ import { cn } from 'dowel-ui'
  * PasswordField, TagInput, Combobox) draw it the same way.
  */
 export const fieldClasses = cn(
-  'w-full rounded-md border border-line bg-transparent px-2.5 py-1.5',
+  /* The box is `edge`, not a hairline: an empty field with no placeholder is
+   * found by its box and nothing else, so its edge owes 3:1 (WCAG 1.4.11),
+   * which `line` at 1.2:1 never paid. The pointer darkens it a step further. */
+  'w-full rounded-md border border-edge bg-transparent px-2.5 py-1.5',
   /* 16px under a finger. iOS Safari zooms the page into any field whose
    * text is smaller when it takes the focus, and does not zoom back out - on
    * a sign-in screen that is the form at 130% with the password off the side
@@ -31,7 +34,7 @@ export const fieldClasses = cn(
    * size's own `text-xs` or `text-base`, so it survives every one of them.
    * `tests/entry-text.test.ts` holds every field in the set to it. */
   'text-sm pointer-coarse:text-lg text-text placeholder:text-faint',
-  'transition-colors hover:border-line-2',
+  'transition-colors hover:border-faint',
   'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
   // A field nobody can type in should look like one.
   'disabled:cursor-not-allowed disabled:opacity-50',

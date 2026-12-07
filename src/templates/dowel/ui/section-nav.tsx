@@ -117,7 +117,7 @@ function SectionNavRow({
         item.description === undefined ? 'items-center' : 'items-start',
         'hover:bg-soft hover:text-text [&_svg:not([class*=size-])]:size-4 [&_svg]:shrink-0',
         'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
-        active && 'bg-accent-soft text-text [&_svg]:text-accent',
+        active && 'bg-accent-soft text-text [&_svg]:text-accent forced-selected',
       ),
       children: (
         <>

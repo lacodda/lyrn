@@ -26,7 +26,7 @@ import { cn } from 'dowel-ui'
  * is known, a Skeleton says more than either.
  */
 
-export const progressVariants = cva('w-full overflow-hidden rounded-full bg-soft', {
+export const progressVariants = cva('w-full overflow-hidden rounded-full bg-soft forced-edge', {
   variants: {
     size: {
       sm: 'h-1',
@@ -42,7 +42,7 @@ export const progressVariants = cva('w-full overflow-hidden rounded-full bg-soft
   defaultVariants: { size: 'md', tone: 'accent' },
 })
 
-const fillVariants = cva('h-full rounded-full transition-[width] duration-base', {
+const fillVariants = cva('h-full rounded-full transition-[width] duration-base forced-datum', {
   variants: {
     tone: {
       accent: 'bg-accent',
@@ -57,7 +57,7 @@ const fillVariants = cva('h-full rounded-full transition-[width] duration-base',
 /* The stripes take their colour from `currentColor`, so the tone arrives as a
  * text colour rather than a background - the same four names, said the other
  * way round. */
-const stripeVariants = cva('h-full w-full rounded-full opacity-40', {
+const stripeVariants = cva('h-full w-full rounded-full opacity-40 forced-datum', {
   variants: {
     tone: {
       accent: 'text-accent',

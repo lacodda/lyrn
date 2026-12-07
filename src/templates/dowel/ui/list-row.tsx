@@ -156,7 +156,7 @@ export function RowButton({
         'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
         'disabled:cursor-not-allowed disabled:opacity-50',
         // The open row's icon takes the accent, as a NavRail entry's does.
-        selected && 'bg-accent-soft hover:bg-accent-soft [&>[data-slot=start]]:text-accent',
+        selected && 'bg-accent-soft hover:bg-accent-soft [&>[data-slot=start]]:text-accent forced-selected',
         className,
       ),
       children: (

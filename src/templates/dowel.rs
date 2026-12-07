@@ -383,9 +383,14 @@ mod tests {
     /// again would install one version and carry another's components. The
     /// generated project's registry gate would say so - but only in lyrn's CI,
     /// after the push. This says so before the commit.
+    ///
+    /// The pin is exact. The copies are held to the installed package byte
+    /// for byte, so a caret lets dowel's next minor - published after lyrn's
+    /// release, changing a single copy - turn every project started from then
+    /// on red at its first `pnpm lint` (dowel-ui 1.2.0 and 1.3.0 both did).
     #[test]
     fn every_template_pins_the_dowel_ui_the_copies_came_from() {
-        let wanted = format!("\"dowel-ui\": \"^{}\"", version());
+        let wanted = format!("\"dowel-ui\": \"{}\"", version());
         for form in Form::ALL {
             for source in sources_for(*form) {
                 let Contents::Text(text) = source.contents else { continue };

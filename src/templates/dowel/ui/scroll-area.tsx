@@ -64,7 +64,7 @@ const viewportStyle: Record<Orientation, CSSProperties | undefined> = {
 
 export const scrollAreaViewportVariants = cva(
   cn(
-    'size-full rounded-[inherit] outline-none',
+    'size-full rounded-[inherit]',
     'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
     // On paper nothing scrolls: what was below the fold is printed below it.
     // Important, because Base UI writes the overflow inline.
@@ -109,7 +109,7 @@ const scrollbar = cn(
 )
 
 const thumb = cn(
-  'rounded-full bg-line-2 group-hover/bar:bg-dim',
+  'rounded-full bg-edge group-hover/bar:bg-dim forced-fill',
   '[transition:width_var(--duration-quick)_var(--ease-out),height_var(--duration-quick)_var(--ease-out),background-color_var(--duration-quick)_var(--ease-out)]',
   'data-[orientation=vertical]:w-1 group-hover/bar:data-[orientation=vertical]:w-full',
   'data-[orientation=horizontal]:h-1 group-hover/bar:data-[orientation=horizontal]:h-full',
