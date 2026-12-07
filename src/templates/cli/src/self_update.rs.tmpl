@@ -1,17 +1,17 @@
 use anyhow::Result;
 
-use crate::update;
+use crate::{output, update};
 
 pub fn run() -> Result<()> {
     let current = env!("CARGO_PKG_VERSION");
     match update::latest_tag()? {
         Some(tag) if tag.trim_start_matches('v') != current => {
-            println!("A newer release is available: {tag} (this is {current})");
-            println!("Install it with:");
-            println!("  {}", update::install_command());
+            output::line(format_args!("A newer release is available: {tag} (this is {current})"));
+            output::line("Install it with:");
+            output::line(format_args!("  {}", update::install_command()));
         }
-        Some(_) => println!("{} {current} is the latest release.", env!("CARGO_PKG_NAME")),
-        None => println!("Cannot tell what the latest release is right now."),
+        Some(_) => output::line(format_args!("{} {current} is the latest release.", env!("CARGO_PKG_NAME"))),
+        None => output::line("Cannot tell what the latest release is right now."),
     }
     Ok(())
 }

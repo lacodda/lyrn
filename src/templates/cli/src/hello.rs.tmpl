@@ -1,9 +1,10 @@
 use anyhow::Result;
 
 use crate::cli::HelloArgs;
+use crate::output;
 
 pub fn run(args: HelloArgs) -> Result<()> {
-    println!("Hello, {}!", args.name);
+    output::line(format_args!("Hello, {}!", args.name));
     Ok(())
 }
 

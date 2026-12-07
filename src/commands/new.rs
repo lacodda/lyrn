@@ -894,9 +894,10 @@ fn msrv() -> String {
                 _ => None,
             }
         });
-    // Edition 2024 needs 1.85; without a toolchain to ask, say the floor
-    // rather than inventing a number.
-    measured.unwrap_or_else(|| "1.85".to_string())
+    // Edition 2024 needs 1.85, and the cli form's test of a closed pipe needs
+    // `std::io::pipe`, which came in 1.87; without a toolchain to ask, say
+    // the floor rather than inventing a number.
+    measured.unwrap_or_else(|| "1.87".to_string())
 }
 
 pub fn git_config(key: &str) -> Option<String> {

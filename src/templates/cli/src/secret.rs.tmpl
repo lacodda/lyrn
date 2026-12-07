@@ -5,10 +5,11 @@
 //! system already protects, so a secret that has to persist goes there and the
 //! config keeps only its name.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use dialoguer::Password;
 
 use crate::cli::SecretCommand;
+use crate::output::{self, WithRecipe};
 
 const SERVICE: &str = "{{ name }}";
 
@@ -23,15 +24,22 @@ pub fn run(command: SecretCommand) -> Result<()> {
             // up in the shell history and in the process list.
             let value = Password::new().with_prompt(format!("Secret for `{key}`")).interact()?;
             entry(&key)?.set_password(&value).with_context(|| format!("storing `{key}`"))?;
-            println!("Stored `{key}`.");
+            output::line(format_args!("Stored `{key}`."));
         }
         SecretCommand::Get { key } => {
-            let value = entry(&key)?.get_password().with_context(|| format!("reading `{key}`"))?;
-            println!("{value}");
+            let value = match entry(&key)?.get_password() {
+                // The one failure with an obvious way round it.
+                Err(keyring::Error::NoEntry) => {
+                    return Err(anyhow!("no secret is stored under `{key}`"))
+                        .recipe(format!("store one first: `{{ name }} secret set {key}`"));
+                }
+                read => read.with_context(|| format!("reading `{key}`"))?,
+            };
+            output::line(value);
         }
         SecretCommand::Remove { key } => {
             entry(&key)?.delete_credential().with_context(|| format!("removing `{key}`"))?;
-            println!("Removed `{key}`.");
+            output::line(format_args!("Removed `{key}`."));
         }
     }
     Ok(())

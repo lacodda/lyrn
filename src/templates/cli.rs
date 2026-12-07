@@ -52,6 +52,12 @@ pub fn sources() -> Vec<SourceFile> {
             addon: None,
         },
         SourceFile {
+            path: "src/output.rs",
+            contents: Contents::Text(include_str!("cli/src/output.rs.tmpl")),
+            executable: false,
+            addon: None,
+        },
+        SourceFile {
             path: "src/commands/hello.rs",
             contents: Contents::Text(include_str!("cli/src/hello.rs.tmpl")),
             executable: false,

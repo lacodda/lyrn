@@ -1,13 +1,17 @@
 use anyhow::{Context, Result};
 
 use crate::cli::HelloArgs;
+use crate::output::{self, WithRecipe};
 
 /// The command is a wrapper: the library decides what the greeting is, and
-/// this function only turns the failure into something a person reads. Logic
-/// that belongs here instead of in the library is logic nobody else can call.
+/// this function only turns the failure into something a person reads - what
+/// went wrong, and what to do about it. Logic that belongs here instead of in
+/// the library is logic nobody else can call.
 pub fn run(args: HelloArgs) -> Result<()> {
-    let greeting = {{ lib_name }}_core::greet(&args.name).with_context(|| format!("cannot greet `{}`", args.name))?;
-    println!("{greeting}");
+    let greeting = {{ lib_name }}_core::greet(&args.name)
+        .recipe("pass a name that is not blank: `{{ name }} hello world`")
+        .with_context(|| format!("cannot greet `{}`", args.name))?;
+    output::line(greeting);
     Ok(())
 }
 

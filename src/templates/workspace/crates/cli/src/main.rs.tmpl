@@ -1,5 +1,10 @@
+// Every line goes through `output`, which survives a closed pipe and says
+// an error with what to do about it; `println!` would panic on the former.
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
 mod cli;
 mod commands;
+mod output;
 {{#self-update}}
 mod update;
 {{/self-update}}
@@ -26,7 +31,7 @@ fn main() -> ExitCode {
         Err(e) => {
             // The chain matters: the top line says what failed, the causes say
             // why. Printing only the outer error loses the actual reason.
-            eprintln!("error: {e:#}");
+            output::error(&e);
             ExitCode::FAILURE
         }
     }

@@ -21,6 +21,21 @@ fn greets_by_name() {
     bin().args(["hello", "friend"]).assert().success().stdout(predicate::str::contains("Hello, friend!"));
 }
 
+/// A reader that goes away early - `{{ name }} hello | head -0`, a pager quit
+/// on its first screen - is the ordinary end of a pipe. `println!` panics
+/// there and the run exits with 101, which a script reads as a crash. The
+/// pipe is closed before the program starts, so its first write meets the
+/// closed end whatever the timing, on every system.
+#[test]
+fn a_closed_pipe_ends_the_run_as_it_would_have() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_{{ name }}")).arg("hello").stdout(writer).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "a closed pipe ended the run with {:?}: {said}", out.status);
+    assert!(!said.contains("panicked"), "{said}");
+}
+
 #[test]
 fn reports_its_version() {
     bin().arg("--version").assert().success().stdout(predicate::str::contains(env!("CARGO_PKG_VERSION")));
