@@ -960,4 +960,34 @@ keyring = \"{{ nonexistent }}\"
         assert!(write(&additions(), dir.path()).is_err());
         assert_eq!(fs::read_to_string(dir.path().join("docs/package.json")).unwrap(), "mine");
     }
+
+    /// A file where the project's directory would go is not an empty
+    /// destination: only a path with nothing at it is.
+    #[test]
+    fn a_file_in_place_of_the_destination_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("demo-app");
+        fs::write(&file, "mine").unwrap();
+        assert!(matches!(check_destination(&file), Err(GenerateError::Io(_))));
+        assert!(check_destination(&dir.path().join("nothing-here")).is_ok());
+        assert!(matches!(check_destination(dir.path()), Err(GenerateError::DestinationNotEmpty(_))));
+    }
+
+    /// A refusal says what gets past it: the way round a command knows, or
+    /// moving aside what is in the way - it, or them.
+    #[test]
+    fn every_refusal_but_a_failed_disk_says_what_to_do() {
+        let root = PathBuf::from("demo-app");
+        let in_the_way = |paths: &[&str], hint| GenerateError::WouldOverwrite {
+            root: root.clone(),
+            paths: paths.iter().map(PathBuf::from).collect(),
+            hint,
+        };
+        assert_eq!(in_the_way(&["a"], None).recipe().as_deref(), Some("move it aside and run again"));
+        assert_eq!(in_the_way(&["a", "b"], None).recipe().as_deref(), Some("move them aside and run again"));
+        assert_eq!(in_the_way(&["a"], Some("run `lyrn upgrade`")).recipe().as_deref(), Some("run `lyrn upgrade`"));
+        let not_empty = GenerateError::DestinationNotEmpty(root.clone()).recipe().unwrap();
+        assert!(not_empty.contains("--path") && not_empty.contains("lyrn init"), "{not_empty}");
+        assert_eq!(GenerateError::Io(io::Error::other("disk full")).recipe(), None);
+    }
 }

@@ -45,28 +45,28 @@ pub fn render(input: &str, context: &Context) -> Result<String, UnknownPlacehold
             continue;
         }
 
-        // `${{ ... }}` belongs to GitHub Actions, which uses the same braces
-        // for its own expressions. The dollar tells them apart, so a workflow
-        // can carry both without being excluded from substitution entirely.
-        if before.ends_with('$') {
-            let end = from_open.find("}}").map(|e| e + 2).unwrap_or(from_open.len());
-            out.push_str(&from_open[..end]);
-            rest = &from_open[end..];
-            continue;
-        }
-
-        let Some(end) = from_open.find("}}") else {
+        let Some((inside, after)) = from_open[2..].split_once("}}") else {
             // An unpaired `{{` is literal text, not a broken placeholder.
             out.push_str(from_open);
             return Ok(out);
         };
+        rest = after;
 
-        let key = from_open[2..end].trim();
+        // `${{ ... }}` belongs to GitHub Actions, which uses the same braces
+        // for its own expressions. The dollar tells them apart, so a workflow
+        // can carry both without being excluded from substitution entirely.
+        if before.ends_with('$') {
+            out.push_str("{{");
+            out.push_str(inside);
+            out.push_str("}}");
+            continue;
+        }
+
+        let key = inside.trim();
         match context.get(key) {
             Some(value) => out.push_str(value),
             None => return Err(UnknownPlaceholder { key: key.to_string() }),
         }
-        rest = &from_open[end + 2..];
     }
 
     out.push_str(rest);
@@ -82,22 +82,21 @@ pub fn placeholders(input: &str) -> Vec<String> {
     let mut rest = input;
 
     while let Some(start) = rest.find("{{") {
-        let from_open = &rest[start..];
+        let (before, from_open) = rest.split_at(start);
         // A shell's `${` around a placeholder, as `render` reads it.
-        if rest[..start].ends_with('$') && from_open.starts_with("{{{") {
+        if before.ends_with('$') && from_open.starts_with("{{{") {
             rest = &from_open[1..];
             continue;
         }
-        let Some(end) = from_open.find("}}") else { break };
+        let Some((inside, after)) = from_open[2..].split_once("}}") else { break };
+        rest = after;
         // `${{ ... }}` is a GitHub Actions expression, not a placeholder; and
         // `{{#addon}}` / `{{^addon}}` / `{{/addon}}` are section markers the
         // generator strips before rendering.
-        let is_actions = rest[..start].ends_with('$');
-        let key = from_open[2..end].trim();
-        if !is_actions && !key.starts_with(['#', '^', '/']) {
+        let key = inside.trim();
+        if !before.ends_with('$') && !key.starts_with(['#', '^', '/']) {
             found.push(key.to_string());
         }
-        rest = &from_open[end + 2..];
     }
 
     found
@@ -161,6 +160,27 @@ mod tests {
     fn an_unknown_key_is_an_error_not_an_empty_string() {
         let err = render("{{ nope }}", &ctx()).unwrap_err();
         assert_eq!(err.key, "nope");
+        assert_eq!(err.to_string(), "the template asks for `{{ nope }}`, which nothing defines");
+    }
+
+    /// Only a dollar makes the first of three braces a shell's: without one,
+    /// `{{{ name }}` asks for a key `{ name`, and `lyrn template check` names
+    /// the very key the render refuses.
+    #[test]
+    fn three_braces_without_a_dollar_ask_for_what_template_check_names() {
+        let input = "a {{{ name }}";
+        assert_eq!(render(input, &ctx()).unwrap_err().key, "{ name");
+        assert_eq!(placeholders(input), vec!["{ name".to_string()]);
+    }
+
+    /// An Actions expression is passed through whole, however short, and
+    /// what follows it is read afresh.
+    #[test]
+    fn an_actions_expression_ends_where_its_braces_close() {
+        assert_eq!(render("${{}}{{ name }}", &ctx()).unwrap(), "${{}}demo-app");
+        assert_eq!(render("${{ a{{}}{{ name }}", &ctx()).unwrap(), "${{ a{{}}demo-app");
+        assert_eq!(render("x ${{ unclosed", &ctx()).unwrap(), "x ${{ unclosed");
+        assert_eq!(placeholders("${{}}{{ name }}"), vec!["name".to_string()]);
     }
 
     #[test]
