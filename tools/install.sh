@@ -24,13 +24,18 @@ case "$(uname -s)-$(uname -m)" in
         ;;
 esac
 
+# Where the releases are: GitHub's page of them, unless LYRN_RELEASES_URL
+# names another - a mirror, or the test that serves a release from the
+# machine it runs on.
+RELEASES="${LYRN_RELEASES_URL:-https://github.com/$REPO/releases}"
+
 # The tag comes from the /releases/latest redirect rather than the REST API:
 # unauthenticated API calls are capped at 60 per hour per IP, and an installer
 # that fails because someone else on the same address ran it is no installer.
 # LYRN_VERSION pins a specific release.
 TAG="${LYRN_VERSION:-}"
 if [ -z "$TAG" ]; then
-    LOCATION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" || true)
+    LOCATION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$RELEASES/latest" || true)
     TAG="${LOCATION##*/}"
 fi
 case "$TAG" in
@@ -42,7 +47,7 @@ case "$TAG" in
 esac
 
 NAME="lyrn-$TAG-$TARGET"
-URL="https://github.com/$REPO/releases/download/$TAG/$NAME.tar.gz"
+URL="$RELEASES/download/$TAG/$NAME.tar.gz"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 

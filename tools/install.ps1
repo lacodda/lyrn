@@ -4,13 +4,18 @@ $ErrorActionPreference = "Stop"
 
 $repo = "lacodda/lyrn"
 
+# Where the releases are: GitHub's page of them, unless
+# $env:LYRN_RELEASES_URL names another - a mirror, or the test that serves a
+# release from the machine it runs on.
+$releases = if ($env:LYRN_RELEASES_URL) { $env:LYRN_RELEASES_URL } else { "https://github.com/$repo/releases" }
+
 # The tag comes from the /releases/latest redirect rather than the REST API:
 # unauthenticated API calls are capped at 60 per hour per IP, and an installer
 # that fails because someone else on the same address ran it is no installer.
 # $env:LYRN_VERSION pins a specific release.
 $tag = $env:LYRN_VERSION
 if (-not $tag) {
-    $request = [Net.HttpWebRequest]::Create("https://github.com/$repo/releases/latest")
+    $request = [Net.HttpWebRequest]::Create("$releases/latest")
     $request.AllowAutoRedirect = $false
     $request.UserAgent = "lyrn-installer"
     try {
@@ -26,7 +31,7 @@ if (-not $tag -or $tag -notmatch '^v\d') {
 }
 
 $name = "lyrn-$tag-x86_64-pc-windows-msvc"
-$url = "https://github.com/$repo/releases/download/$tag/$name.zip"
+$url = "$releases/download/$tag/$name.zip"
 $dir = if ($env:LYRN_INSTALL_DIR) { $env:LYRN_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\lyrn" }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "lyrn-install-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Force $tmp | Out-Null
@@ -34,7 +39,9 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 $target = Join-Path $dir "lyrn.exe"
 try {
     Write-Host "Downloading $url"
-    Invoke-WebRequest $url -OutFile (Join-Path $tmp "lyrn.zip")
+    # -UseBasicParsing: Windows PowerShell otherwise wants Internet Explorer's
+    # engine, which Server Core and a fresh machine do not have.
+    Invoke-WebRequest $url -OutFile (Join-Path $tmp "lyrn.zip") -UseBasicParsing
     # tar by its full path, not Expand-Archive: Windows PowerShell started
     # from PowerShell 7 inherits its module path, loads that Archive module,
     # and Expand-Archive then fails on an overload .NET Framework lacks - the

@@ -2,9 +2,14 @@
 //!
 //! They only ever run on somebody else's machine, after a release, so a
 //! mistake in them arrives as a confused user rather than a failed build. Each
-//! test here is a mistake one of the line's tools shipped once.
+//! test here is a mistake one of the line's tools shipped once - and the last
+//! one runs the installer for this machine against a release served from it.
 
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 /// The repository's root: the nearest directory above this crate holding the
 /// installers. A crate in a workspace sits two levels below it.
@@ -127,4 +132,150 @@ fn the_windows_installer_moves_a_running_program_aside() {
     let copy = ps1.find("Copy-Item").expect("install.ps1 copies the program into place");
     assert!(aside < copy, "install.ps1 moves the old program aside only after copying over it");
     assert!(ps1.contains(".exe.old-*"), "install.ps1 never cleans up the programs it moved aside");
+}
+
+/// The release served here: one tag, whose page answers and whose one file is
+/// the archive the installer for this machine asks for.
+const TAG: &str = "v1.2.3";
+
+/// The target of the archive the installer for this machine downloads, or
+/// `None` where no build is released - which the installer has to say too.
+/// Windows takes the x86_64 build whatever the processor: it runs under
+/// emulation on Arm.
+fn this_target() -> Option<&'static str> {
+    if cfg!(windows) {
+        return Some("x86_64-pc-windows-msvc");
+    }
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Some("x86_64-unknown-linux-gnu"),
+        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
+        _ => None,
+    }
+}
+
+/// The release archive for `target`, packed the way the release workflow
+/// packs it - a directory named for the release, the program inside - by the
+/// tar of the system: a zip on Windows, a gzipped tarball elsewhere.
+fn pack(dir: &Path, name: &str, target: &str, program: &[u8]) -> (String, Vec<u8>) {
+    let folder = format!("{name}-{TAG}-{target}");
+    let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+    std::fs::create_dir_all(dir.join(&folder)).unwrap();
+    std::fs::write(dir.join(&folder).join(exe), program).unwrap();
+    let (file, tar, compress) = if cfg!(windows) {
+        let system = std::env::var_os("SystemRoot").expect("Windows says where it lives");
+        (format!("{folder}.zip"), PathBuf::from(system).join("System32").join("tar.exe"), "-a")
+    } else {
+        (format!("{folder}.tar.gz"), PathBuf::from("tar"), "-z")
+    };
+    let status =
+        Command::new(tar).current_dir(dir).args([compress, "-cf", file.as_str(), folder.as_str()]).status().unwrap();
+    assert!(status.success(), "tar could not pack {file}");
+    let bytes = std::fs::read(dir.join(&file)).unwrap();
+    (file, bytes)
+}
+
+/// Serves a release the way GitHub does, from this machine: `/latest`
+/// redirects to the tag's page, and the tag's one file downloads. Returns the
+/// address of the releases and every path asked for, in order.
+fn serve(file: String, archive: Vec<u8>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let releases = format!("http://{}/releases", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            if reader.read_line(&mut request).is_err() {
+                continue;
+            }
+            // The headers, up to the blank line; nothing here sends a body.
+            let mut header = String::new();
+            while reader.read_line(&mut header).is_ok_and(|read| read > 2) {
+                header.clear();
+            }
+            let mut words = request.split_whitespace();
+            let method = words.next().unwrap_or_default().to_string();
+            let path = words.next().unwrap_or_default().to_string();
+            log.lock().unwrap().push(path.clone());
+            let (status, location, body) = if path == "/releases/latest" {
+                ("302 Found", Some(format!("/releases/tag/{TAG}")), Vec::new())
+            } else if path == format!("/releases/tag/{TAG}") {
+                ("200 OK", None, b"the page of the release".to_vec())
+            } else if path == format!("/releases/download/{TAG}/{file}") {
+                ("200 OK", None, archive.clone())
+            } else {
+                ("404 Not Found", None, Vec::new())
+            };
+            let mut head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
+            if let Some(location) = location {
+                head.push_str(&format!("Location: {location}\r\n"));
+            }
+            head.push_str("\r\n");
+            let _ = stream.write_all(head.as_bytes());
+            if method != "HEAD" {
+                let _ = stream.write_all(&body);
+            }
+        }
+    });
+    (releases, asked)
+}
+
+/// The installer for this machine, run against a release served from it: it
+/// reads the newest tag from the redirect, downloads that tag's archive,
+/// unpacks it and puts the program where it was told to. Reading a script
+/// proves what it says; only running it proves that a quoting slip, a changed
+/// URL or an unpacker that fails on this system is not in it - here, on every
+/// system the release builds for, rather than on a stranger's after a release.
+#[test]
+fn the_installer_installs_the_release_it_is_pointed_at() {
+    let name = env!("CARGO_PKG_NAME");
+    let prefix = env_prefix();
+    let Some(target) = this_target() else {
+        // No build is released for this machine: the installer says so, and
+        // points at a way that works, rather than downloading nothing.
+        let out = Command::new("sh").arg(root().join("tools").join("install.sh")).output().expect("cannot run sh");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && said.contains("cargo install"), "{said}");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let program = b"the program, as the release packed it".to_vec();
+    let (file, archive) = pack(dir.path(), name, target, &program);
+    let (releases, asked) = serve(file, archive);
+    let installed = dir.path().join("installed");
+
+    let mut installer = if cfg!(windows) {
+        // Windows PowerShell, which every Windows has: the oldest shell a
+        // stranger pastes the line into.
+        let mut command = Command::new("powershell");
+        command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]);
+        command.arg(root().join("tools").join("install.ps1"));
+        command
+    } else {
+        let mut command = Command::new("sh");
+        command.arg(root().join("tools").join("install.sh"));
+        command
+    };
+    let out = installer
+        .env(format!("{prefix}_RELEASES_URL"), &releases)
+        .env(format!("{prefix}_INSTALL_DIR"), &installed)
+        .env(format!("{prefix}_NO_PATH"), "1")
+        .env_remove(format!("{prefix}_VERSION"))
+        .output()
+        .expect("cannot run the installer");
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "the installer failed:\n{said}");
+
+    let exe = installed.join(if cfg!(windows) { format!("{name}.exe") } else { name.to_string() });
+    let got = std::fs::read(&exe).unwrap_or_default();
+    assert!(got == program, "{} is not the program the release carries:\n{said}", exe.display());
+    assert!(said.contains(TAG), "the installer never named the release it installed:\n{said}");
+    let asked = asked.lock().unwrap();
+    assert_eq!(
+        asked.first().map(String::as_str),
+        Some("/releases/latest"),
+        "the newest tag was not read from the redirect of /releases/latest: {asked:?}"
+    );
 }

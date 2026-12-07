@@ -289,6 +289,35 @@ fn the_installers_ask_for_what_the_release_page_carries() {
     assert!(report.contains("asks for x86_64-unknown-linux-musl"), "{report}");
 }
 
+/// lyrn's own installers are the ones the cli form writes, rendered for lyrn:
+/// the comments are lyrn's to word, and every line that runs is the form's.
+/// So the form's own test that runs its installers against a release served
+/// from the machine - on three systems, in the CI of the cli form - holds
+/// lyrn's as well, and a fix made to one cannot miss the other.
+#[test]
+fn lyrn_installs_itself_with_the_cli_form_s_installers() {
+    let code = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(str::to_string)
+            .collect()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("lyrn");
+    common::lyrn()
+        .args(["new", "lyrn", "--yes", "--no-hooks", "--repo", "lacodda/lyrn", "--form", "cli", "--path"])
+        .arg(&root)
+        .assert()
+        .success();
+    let own = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for installer in ["tools/install.sh", "tools/install.ps1"] {
+        let form = code(&fs::read_to_string(root.join(installer)).unwrap());
+        let lyrn = code(&fs::read_to_string(own.join(installer)).unwrap().replace("\r\n", "\n"));
+        assert_eq!(lyrn, form, "lyrn's {installer} runs other lines than the cli form's");
+    }
+}
+
 /// The installers a form writes are scripts a shell accepts: the cli form's
 /// install.sh shipped `${{{ env_prefix }}_VERSION:-}` unrendered, a bad
 /// substitution sh refuses before it runs a line.
