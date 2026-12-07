@@ -58,6 +58,10 @@ lib-cov/
 # Added by cargo
 target/
 
+# What cargo-mutants leaves of a run: every mutant, its diff and its log
+mutants.out/
+mutants.out.old/
+
 # The asset exporter in tools/ is Python, and running it leaves bytecode behind
 __pycache__/
 

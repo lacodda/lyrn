@@ -1,0 +1,13 @@
+# cargo-mutants: which code is mutated, and which tests have to catch it.
+#
+# The generator's core - the renderer that fills the placeholders and the
+# planner that decides which file lands where - is what every form passes
+# through, so a test suite that lets one of its mutants live lets a whole
+# class of broken projects through. The tests are the binary's own and the
+# suites that generate: every form's tree, every form and combination of its
+# add-ons, `lyrn new` run as a person runs it, and templates from outside.
+#
+# CI mutates the lines a push changed (`cargo mutants --in-diff`); the
+# Mutants workflow mutates all of them, by hand and every Monday.
+examine_globs = ["src/render.rs", "src/generate.rs"]
+additional_cargo_test_args = ["--bin", "lyrn", "--test", "trees", "--test", "forms", "--test", "new", "--test", "template"]

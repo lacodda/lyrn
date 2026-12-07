@@ -1,0 +1,39 @@
+name: Mutants
+
+# Every line of the generator's core mutated, and every mutant held to the
+# tests: what CI does for the lines a push changed, done for all of them.
+# A mutant that lives is a change to the renderer or the planner no test
+# would notice - a broken project the gates would let out. Monday morning,
+# like the audit, so a test that quietly stopped catching is found within the
+# week; and by hand, after a change to the tests themselves.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mutants:
+    name: mutants of the generator (${{ matrix.shard }} of 6)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+      # The files and the tests are in .cargo/mutants.toml.
+      - name: Every mutant is caught
+        run: cargo mutants --no-shuffle --shard ${{ matrix.shard }}/6
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mutants.out-${{ matrix.shard }}
+          path: mutants.out

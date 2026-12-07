@@ -768,6 +768,153 @@ jobs:
           test -s llms-full.txt
           echo "llms.txt, llms-full.txt and every twin are there"
 
+  # The generator's tests are worth what they catch. Every mutant cargo-mutants
+  # makes of a line this change touched in the renderer or the planner - a
+  # condition turned round, a value returned in place of the work - has to
+  # fail a test; one that lives is a broken project the gates would let out.
+  # `.cargo/mutants.toml` names the files and the tests; the Mutants workflow
+  # mutates every line of them, by hand and every Monday.
+  mutants:
+    name: mutants of the generator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: What this change did to the generator
+        id: diff
+        shell: bash
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if ! git cat-file -e "$base^{commit}" 2> /dev/null; then
+            base="$(git rev-parse HEAD~1)"
+          fi
+          git diff "$base" HEAD -- src/render.rs src/generate.rs > "$RUNNER_TEMP/generator.diff"
+          if [ -s "$RUNNER_TEMP/generator.diff" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "the renderer and the planner are as they were"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.diff.outputs.changed
+      - uses: Swatinem/rust-cache@v2
+        if: steps.diff.outputs.changed
+      - uses: taiki-e/install-action@v2
+        if: steps.diff.outputs.changed
+        with:
+          tool: cargo-mutants
+      - name: Every mutant of a changed line is caught
+        if: steps.diff.outputs.changed
+        run: cargo mutants --no-shuffle --in-diff "$RUNNER_TEMP/generator.diff"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: mutants.out
+          path: mutants.out
+
+  # Each form started the way a person starts it - `lyrn new` with its hooks,
+  # on a machine with a git identity - and held to the line's own gates from
+  # its first commit: its `lyrn doctor` and its `lyrn check` pass, and a site
+  # the docs form adds to the cli passes `lyrn docs check`, with a page for
+  # every command written from the program's `--help`. The gates the jobs
+  # above run read what was generated; these read what a person would push.
+  #
+  # Where the form's own gate runs here, the time from `lyrn new` to that gate
+  # green is measured and held to a ceiling, so a template that slowly gets
+  # heavier - a dependency that drags in half a registry - fails on the commit
+  # that did it rather than being felt as a vague slowness months later.
+  template-as-started:
+    name: template ${{ matrix.form }} as started, held to its own gates
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { form: spa, with: 'router,tanstack-query,auth,pwa', gate: 'pnpm lint && pnpm build', within: 600 }
+          - { form: cli, with: 'keyring,self-update', gate: 'cargo clippy --all-targets -- -D warnings && cargo test', within: 900, docs: true }
+          - { form: workspace, with: 'keyring,self-update' }
+          - { form: desktop, with: 'i18n' }
+          - { form: service, with: 'spa,demo' }
+          - { form: mono, with: 'stand' }
+          - { form: plugin, host: kilna }
+          - { form: tauri-plugin }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux build deps (keyring secret-service)
+        if: contains(matrix.with, 'keyring')
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          check-latest: true
+      - name: Build lyrn
+        run: cargo build --release
+      # The identity the first commit is made as, and the one `.mailmap`
+      # names: on CI `lyrn doctor` holds the history to that file alone.
+      - name: Be somebody to git
+        run: |
+          git config --global user.name "Ada Lovelace"
+          git config --global user.email "ada@example.com"
+          git config --global init.defaultBranch main
+      - name: Start a project, hooks and all
+        shell: bash
+        run: |
+          set -eu
+          args=(new demo-tool --form "${{ matrix.form }}" --yes --repo owner/demo-tool --path "$RUNNER_TEMP/demo-tool")
+          if [ -n "${{ matrix.with }}" ]; then args+=(--with "${{ matrix.with }}"); fi
+          if [ -n "${{ matrix.host }}" ]; then args+=(--host "${{ matrix.host }}"); fi
+          started=$(date +%s)
+          "$GITHUB_WORKSPACE/target/release/lyrn" "${args[@]}"
+          echo "NEW_SECONDS=$(( $(date +%s) - started ))" >> "$GITHUB_ENV"
+          grep -qx 'Ada Lovelace <ada@example.com>' "$RUNNER_TEMP/demo-tool/.mailmap"
+      - name: Run its gate, timed
+        if: matrix.gate
+        shell: bash
+        working-directory: ${{ runner.temp }}/demo-tool
+        run: |
+          set -eu
+          started=$(date +%s)
+          ${{ matrix.gate }}
+          gate=$(( $(date +%s) - started ))
+          total=$(( NEW_SECONDS + gate ))
+          echo "From \`lyrn new\` to the ${{ matrix.form }} form's gate green: ${total}s (new ${NEW_SECONDS}s, gate ${gate}s; ceiling ${{ matrix.within }}s)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$total" -gt "${{ matrix.within }}" ]; then
+            echo "::error::lyrn new to green took ${total}s, over the ceiling of ${{ matrix.within }}s"
+            exit 1
+          fi
+      - name: Add the documentation site, hooks and all
+        if: matrix.docs
+        shell: bash
+        working-directory: ${{ runner.temp }}/demo-tool
+        run: |
+          set -eu
+          "$GITHUB_WORKSPACE/target/release/lyrn" new demo-tool --form docs --yes --repo owner/demo-tool
+          for page in hello secret self-update; do
+            test -s "docs/src/content/docs/reference/$page.md" || { echo "no page for \`demo-tool $page\`"; exit 1; }
+          done
+          git add -A
+          git commit --quiet -m "docs: add the documentation site"
+      - name: Its own doctor
+        working-directory: ${{ runner.temp }}/demo-tool
+        run: |
+          "$GITHUB_WORKSPACE/target/release/lyrn" doctor
+      - name: Its own shopfronts
+        working-directory: ${{ runner.temp }}/demo-tool
+        run: |
+          "$GITHUB_WORKSPACE/target/release/lyrn" check
+      - name: Its site, held to the program
+        if: matrix.docs
+        working-directory: ${{ runner.temp }}/demo-tool
+        run: |
+          "$GITHUB_WORKSPACE/target/release/lyrn" docs check
+
   # The one check a release tag waits for: every job above passed, or was
   # skipped on purpose. A tag held to the jobs themselves is held to their
   # names, and the first matrix that changed made GitHub wait for a job that no
@@ -791,6 +938,8 @@ jobs:
       - template-tauri-plugin
       - template-audit
       - template-docs
+      - template-as-started
+      - mutants
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

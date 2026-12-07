@@ -15,7 +15,21 @@ template, so CI also generates every form - every add-on of the cli, the spa's
 add-ons alone and all together - and runs the gate each generated project
 ships with, on the platforms it claims. Those jobs are in
 `.github/workflows/ci.yml`; a change to a form is not done until they are
-green.
+green. One more starts each form the way a person does - `lyrn new` with its
+hooks - and holds it to its own `lyrn doctor` and `lyrn check`, with the time
+from `lyrn new` to its gate green measured against a ceiling.
+
+## The mutants
+
+The generator's tests are worth what they catch. CI runs
+[cargo-mutants](https://mutants.rs) on the lines a change touched in
+`src/render.rs` and `src/generate.rs`, and every mutant has to fail a test;
+the Mutants workflow does every line of them, by hand and every Monday.
+`.cargo/mutants.toml` names the files and the tests. To see one locally:
+
+```console
+$ cargo mutants --file src/render.rs
+```
 
 ## The trees
 
