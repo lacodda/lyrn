@@ -881,7 +881,9 @@ jobs:
         run: |
           set -eu
           started=$(date +%s)
-          ${{ matrix.gate }}
+          # In a subshell: `set -e` lets the first command of `a && b` fail
+          # without stopping the script, and that would time a red gate green.
+          ( ${{ matrix.gate }} )
           gate=$(( $(date +%s) - started ))
           total=$(( NEW_SECONDS + gate ))
           echo "From \`lyrn new\` to the ${{ matrix.form }} form's gate green: ${total}s (new ${NEW_SECONDS}s, gate ${gate}s; ceiling ${{ matrix.within }}s)" | tee -a "$GITHUB_STEP_SUMMARY"
