@@ -46,6 +46,9 @@ pub fn check(repo: &Repo, product: &Product) -> Outcome {
                 "read it from the redirect of https://github.com/<owner>/<name>/releases/latest: the API answers sixty anonymous questions an hour per address",
             ));
         }
+        if installer.ends_with(".ps1") {
+            findings.extend(unpacking(installer, &text));
+        }
         for captures in cargo_install.captures_iter(&text) {
             let name = &captures[1];
             if !name.starts_with('-') && !crates.contains(&name) {
@@ -71,4 +74,72 @@ pub fn check(repo: &Repo, product: &Product) -> Outcome {
             plural(present.len(), "installer", "installers")
         )
     })
+}
+
+/// How a Windows installer unpacks the release: with tar by its full path,
+/// and looking at whether it worked.
+///
+/// `Expand-Archive` is the obvious way, and it stopped a release: Windows
+/// PowerShell started from PowerShell 7 inherits its module path, loads that
+/// Archive module, and the cmdlet fails on an overload .NET Framework lacks.
+/// Windows has carried bsdtar, which reads a zip, since 10 1803 - but a bare
+/// `tar` is whichever one comes first on the PATH, Git's included, and that
+/// one does not. A tar that failed and went unnoticed leaves the installer
+/// copying a program that is not there.
+fn unpacking(installer: &str, text: &str) -> Vec<Finding> {
+    let code: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.starts_with('#')).collect();
+    let full_path = Regex::new(r"(?i)system32[\\/]+tar\.exe").expect("a valid pattern");
+    let by_name = Regex::new(r"(?i)(?:^|[\s&|;(])tar(?:\.exe)?\s+-").expect("a valid pattern");
+    let recipe = r#"unpack with tar by its full path and stop when it fails: `& (Join-Path $env:SystemRoot "System32\tar.exe") -xf $zip -C $dir` and then `if ($LASTEXITCODE -ne 0) { throw "tar could not unpack $zip" }`"#;
+    let mut findings = Vec::new();
+    if code.iter().any(|l| l.to_ascii_lowercase().contains("expand-archive")) {
+        findings.push(
+            Finding::fail(format!(
+                "{installer} unpacks with Expand-Archive, which fails in Windows PowerShell started from PowerShell 7"
+            ))
+            .fix(recipe),
+        );
+    }
+    if code.iter().any(|l| by_name.is_match(l) && !full_path.is_match(l)) {
+        findings.push(Finding::fail(format!("{installer} runs `tar` by name, which is whichever tar comes first on the PATH")).fix(recipe));
+    }
+    if let Some(at) = code.iter().position(|l| full_path.is_match(l))
+        && !code[at..].iter().any(|l| l.contains("$LASTEXITCODE"))
+    {
+        findings.push(
+            Finding::fail(format!(
+                "{installer} never looks at tar's exit code, so a failed unpack goes on to install nothing"
+            ))
+            .fix(recipe),
+        );
+    }
+    findings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(text: &str) -> Vec<String> {
+        unpacking("tools/install.ps1", text).into_iter().map(|f| f.what).collect()
+    }
+
+    #[test]
+    fn tar_by_its_full_path_with_its_exit_code_looked_at_passes() {
+        let text = "# not Expand-Archive: it fails under PowerShell 7\n& (Join-Path $env:SystemRoot \"System32\\tar.exe\") -xf $zip -C $tmp\nif ($LASTEXITCODE -ne 0) { throw \"no\" }\n";
+        assert!(said(text).is_empty(), "{:?}", said(text));
+    }
+
+    #[test]
+    fn each_way_of_getting_it_wrong_is_named() {
+        assert!(said("Expand-Archive $zip -DestinationPath $tmp\n")[0].contains("Expand-Archive"));
+        assert!(said("tar -xf $zip -C $tmp\nif ($LASTEXITCODE) { throw }\n")[0].contains("by name"));
+        assert!(said("& tar.exe -xf $zip\n")[0].contains("by name"));
+        assert!(said("& \"$env:SystemRoot\\System32\\tar.exe\" -xf $zip -C $tmp\n")[0].contains("exit code"));
+    }
+
+    #[test]
+    fn an_installer_that_unpacks_nothing_has_nothing_to_say() {
+        assert!(said("Invoke-WebRequest $url -OutFile $exe\n").is_empty());
+    }
 }

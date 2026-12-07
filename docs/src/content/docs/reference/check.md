@@ -190,6 +190,12 @@ from the redirect of `/releases/latest`, never from `api.github.com`, which
 answers sixty anonymous questions an hour per address; and a `cargo install
 <name>` they suggest names a crate of the repository.
 
+A Windows installer that unpacks the release does it with tar by its full
+path, `System32\tar.exe`, and stops when `$LASTEXITCODE` says the unpack
+failed. `Expand-Archive` fails in Windows PowerShell started from PowerShell
+7, which stopped the release of lyrn 2.22.0, and a bare `tar` is whichever one
+comes first on the `PATH`, which may read no zip.
+
 With a `release.toml`, the engine holds them to the release page too: every
 target an installer asks for - `x86_64-pc-windows-msvc`, `aarch64-apple-darwin`
 - is a file `[page] assets` says the page carries. kasl's installer once asked

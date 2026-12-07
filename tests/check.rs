@@ -351,6 +351,29 @@ fn each_lesson_unlearnt_fails_its_check() {
         ("installers", "does not name someone/demo", |root| {
             write(root, "tools/install.sh", "REPO=\"someone-else/other\"\n");
         }),
+        // The installer that stopped lyrn 2.22.0's release, and the two ways
+        // of half-fixing it.
+        ("installers", "unpacks with Expand-Archive", |root| {
+            write(
+                root,
+                "tools/install.ps1",
+                "$repo = 'someone/demo'\nExpand-Archive (Join-Path $tmp 'demo.zip') -DestinationPath $tmp -Force\n",
+            );
+        }),
+        ("installers", "runs `tar` by name", |root| {
+            write(
+                root,
+                "tools/install.ps1",
+                "$repo = 'someone/demo'\ntar -xf (Join-Path $tmp 'demo.zip') -C $tmp\nif ($LASTEXITCODE -ne 0) { throw 'no' }\n",
+            );
+        }),
+        ("installers", "never looks at tar's exit code", |root| {
+            write(
+                root,
+                "tools/install.ps1",
+                "$repo = 'someone/demo'\n& (Join-Path $env:SystemRoot 'System32\\tar.exe') -xf (Join-Path $tmp 'demo.zip') -C $tmp\n",
+            );
+        }),
     ];
     for (shop, finding, lesson) in cases {
         let repo = repository();
