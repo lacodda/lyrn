@@ -29,22 +29,36 @@ pub const STAND_PORTS: std::ops::RangeInclusive<u16> = 8100..=8199;
 /// The variable every command on a stand is given its port in.
 pub const PORT_VARIABLE: &str = "STAND_PORT";
 
-/// What a project says about itself to turnout.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What a project says about itself to turnout: every key of turnout's
+/// schema (`turnout.schema.json`), so a file turnout writes and reads is
+/// never refused here, and a misspelt one still is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Described {
+    /// The schema an editor checks the file against.
+    #[serde(rename = "$schema", default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
     /// The app's name in turnout's catalog.
     pub name: String,
     /// Each of turnout's roles - `dev`, `build`, `test`, `lint` - and any
-    /// other command, by name.
+    /// other command, by name. `build-next` is the build of type `next`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub commands: BTreeMap<String, String>,
     /// What a deploy uploads, relative to the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dist: Option<String>,
+    /// What a build type leaves when it is not `dist`, by type (turnout 1.6).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dists: BTreeMap<String, String>,
+    /// The port the dev server is pinned to; turnout assigns one without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_port: Option<u16>,
     /// The variable that carries the gateway's address to the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_var: Option<String>,
+    /// The dotenv file turnout keeps that address in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_file: Option<String>,
     /// The stand the project runs on, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stand: Option<Stand>,
@@ -477,7 +491,27 @@ mod tests {
             dist: Some("target/stand".into()),
             env_var: None,
             stand: None,
+            ..Described::default()
         }
+    }
+
+    /// turnout 1.6 writes build types and their directories, a pinned dev
+    /// port and the schema's address: a file it reads is read here too.
+    #[test]
+    fn every_key_turnout_writes_is_read() {
+        let text = r#"{
+            "$schema": "https://lacodda.github.io/turnout/turnout.schema.json",
+            "name": "demo-app",
+            "commands": {"build": "pnpm build", "build-next": "pnpm build --mode next"},
+            "dist": "dist",
+            "dists": {"next": "dist-next"},
+            "dev_port": 5173,
+            "env_var": "VITE_API_URL",
+            "env_file": ".env.development.local"
+        }"#;
+        let described: Described = serde_json::from_str(text).unwrap();
+        assert_eq!(described.dists["next"], "dist-next");
+        assert_eq!(described.dev_port, Some(5173));
     }
 
     /// No gateway port: turnout would write its address into a dotenv file
