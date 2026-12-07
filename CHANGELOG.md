@@ -8,6 +8,37 @@ last release, which follow [Conventional Commits](https://www.conventionalcommit
 $ git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
 ```
 
+## 🎉 [2.25.0] - 2026-12-07
+
+### ✨ Features
+
+- Release the standard 2026.12
+- Write a page for every command when the docs form joins a cli
+- Start every repository with a .mailmap that names its author
+- Print through an output layer in the cli and workspace forms
+- Run the cli form's installers against a served release
+- Hold Windows installers to tar by its full path
+
+### 📖 Documentation
+
+- Say the 49 files lyrn new writes today
+
+### 🛟 Miscellaneous Tasks
+
+- Fail the as-started gate when its first command fails
+- Hold forms as started to their own gates, and the generator to its mutants
+
+### 🛠️ Bug Fixes
+
+- Take dowel-ui 1.3.0 and pin it exactly
+- Refuse a blank name in the cli form's hello, with a recipe
+- Take serde_json 1.0.157 past RUSTSEC-2026-0650
+- Read every key turnout 1.6 writes into turnout.json
+
+### 🧪 Testing
+
+- Kill the mutants the generator's tests let live
+
 ## 🎉 [2.24.0] - 2026-12-03
 
 ### ✨ Features
