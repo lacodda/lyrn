@@ -26,8 +26,10 @@ jobs:
       # the standard installs elsewhere is not out until this commit's tag.
       - name: Check the shopfronts
         run: cargo run --quiet --locked -- check
-      # Further than the shopfronts: every flag on its command's page, and every
-      # link inside the site. Not yet the standard's, since no form's site is
-      # written from its program's help until then.
+      # Further than the shopfronts, where the repository has a documentation
+      # site: every command, subcommand and flag on a page, and every link
+      # inside the site answering. The docs form writes a page for every
+      # command from the program's own `--help`, so a site it adds passes.
       - name: Hold the site to the program
+        if: hashFiles('**/astro.config.mjs') != ''
         run: cargo run --quiet --locked -- docs check

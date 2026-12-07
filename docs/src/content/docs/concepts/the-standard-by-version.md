@@ -19,6 +19,12 @@ the newest, merging each change into the files as they are now, and
 never changes once a release of lyrn has carried it: a later change to a file of
 the standard is a new version, and a second one in a month is `2026.11.1`.
 
+## 2026.12
+
+- .mailmap is a file of the standard: who is who in the history, starting with the author by the global git identity. `lyrn new` writes it into the first commit, `lyrn adopt` and `lyrn upgrade` bring it where there is none and never merge into one that is there, and on CI - where a runner has no identity of its own - `lyrn doctor` holds every author to it.
+- shopfronts.yml holds a documentation site to the program where the repository has one: `lyrn docs check` after `lyrn check` - every command, subcommand and flag on a page, every link inside the site answering. The docs form writes a page for every command from the program's own `--help`, so a site it adds passes from the start.
+- In the files a project starts with rather than the standard's: the cli and workspace forms print through an output layer - a closed pipe ends the run as it would have rather than in a panic with 101, `NO_COLOR` and `CLICOLOR` decide the colour of `error:`, and an error says what to do about it on a line of its own; the installers take `<APP>_RELEASES_URL`, and the form's tests run the installer for the machine against a release served from it.
+
 ## 2026.11.7
 
 - Every job of the standard that builds takes the repository's own preparation right after its Rust cache: a step that runs ./.github/actions/prepare while .github/actions/prepare/action.yml is there - protoc, NASM, whatever a build needs besides Rust, said once instead of in every job. `lyrn upgrade` moves the steps a job set up by hand into that action, `lyrn doctor` finds any added beside the hook, and `lyrn ci` runs it.

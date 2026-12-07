@@ -1,4 +1,4 @@
-Would create 38 files in `demo-tool`:
+Would create 39 files in `demo-tool`:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/
@@ -33,6 +33,7 @@ Would create 38 files in `demo-tool`:
   ├── .editorconfig
   ├── .gitattributes
   ├── .gitignore
+  ├── .mailmap
   ├── CHANGELOG.md
   ├── CODE_OF_CONDUCT.md
   ├── CONTRIBUTING.md

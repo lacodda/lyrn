@@ -27,7 +27,7 @@ made, and made the same way for every product on the line.
 <!-- snap -->
 ```console
 $ lyrn new demo-app --accent kilna --yes
-Created 48 files in `demo-app`.
+Created 50 files in `demo-app`.
 Wearing the mark of kilna, every raster drawn from it.
 Installing dependencies... done
 Starting the repository... done

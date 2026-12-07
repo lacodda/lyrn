@@ -1,0 +1,11 @@
+# Who is who in this repository's history: git's own file, which `git log`,
+# `git shortlog` and `lyrn doctor` read. Pushed commits are never rewritten,
+# so an old alias or a misspelt name is mapped here to the person it was, and
+# anyone else who commits is named as themselves:
+#
+#     Your Name <you@example.com> old-handle <old@example.com>
+#     Their Name <them@example.com>
+#
+# On CI, where the runner has no identity of its own, this list is the whole
+# of who may author a commit here.
+{{ mailmap_owner }}
