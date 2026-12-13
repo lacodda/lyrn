@@ -103,7 +103,12 @@ $ scoop bucket add lacodda https://github.com/lacodda/scoop-bucket  # Windows
 $ scoop install lyrn
 $ npm install -g lyrn                                              # anywhere with Node
 $ cargo install lyrn                                               # from source
+$ curl -fsSL https://raw.githubusercontent.com/lacodda/lyrn/main/tools/install.sh | sh
+PS> irm https://raw.githubusercontent.com/lacodda/lyrn/main/tools/install.ps1 | iex
 ```
+
+The last two need no package manager. `lyrn update` moves lyrn on to its
+newest release, or names the command of the manager that installed it.
 
 ## Usage
 

@@ -45,6 +45,10 @@ $ curl -fsSL https://raw.githubusercontent.com/lacodda/lyrn/main/tools/install.s
 irm https://raw.githubusercontent.com/lacodda/lyrn/main/tools/install.ps1 | iex
 ```
 
+Whichever way it came, `lyrn update` moves it on to the newest release: an
+installer's lyrn it updates in place, and for one a package manager keeps it
+names that manager's command - see [lyrn update](/reference/update/).
+
 ## Create a project
 
 ```console
