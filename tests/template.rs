@@ -853,6 +853,48 @@ fn follow_tags_nothing_when_the_ci_fails() {
     assert!(git(&bare, &["tag", "--list"]).lines().all(|t| t != "v1.2.0"), "a red commit was tagged");
 }
 
+/// A follow that stopped between its push and its tag - its CI red then, or
+/// the run cut short while it waited - is finished by the next one: the commit
+/// it pushed is tagged once its CI passes, and nothing new is pushed.
+#[test]
+fn follow_finishes_a_follow_that_stopped_before_its_tag() {
+    let identity = Identity::new();
+    let remotes = tempfile::tempdir().unwrap();
+    let (clone, bare) = older_template_clone(remotes.path());
+    identity
+        .lyrn(remotes.path(), &api(RED))
+        .args(["template", "follow"])
+        .arg(&clone)
+        .assert()
+        .failure();
+    let pushed = git(&bare, &["rev-parse", "main"]);
+
+    let assert = identity
+        .lyrn(remotes.path(), &api(GREEN))
+        .args(["template", "follow"])
+        .arg(&clone)
+        .assert()
+        .success();
+    let report = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
+    assert!(report.contains("written by a follow that stopped before its tag"), "{report}");
+    assert!(report.contains("Tagged owner/template-cli@v1.2.0"), "{report}");
+    assert_eq!(git(&bare, &["rev-parse", "main"]), pushed, "a second commit was pushed");
+    assert_eq!(git(&bare, &["rev-parse", "v1.2.0^{commit}"]), pushed, "the tag is not on the commit pushed");
+
+    // Tagged, it is followed: nothing more to do.
+    identity
+        .lyrn(remotes.path(), &api(GREEN))
+        .args(["template", "follow"])
+        .arg(&clone)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("nothing to follow"));
+    assert!(
+        git(&bare, &["tag", "--list"]).lines().all(|t| t != "v1.3.0"),
+        "the finished follow was tagged twice"
+    );
+}
+
 /// A form that changed nothing but the version of lyrn it names is not a
 /// release of the template: otherwise every release of lyrn would be one.
 #[test]

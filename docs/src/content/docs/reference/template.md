@@ -299,6 +299,20 @@ No CI on the commit for five minutes, or a CI still running after an hour, stops
 it the same way. Each clone is followed on its own, and the run ends non-zero
 when one was not.
 
+A follow stopped between its commit and its tag - by any of these, or cut short
+while it waited - is finished by the next run of the same lyrn: a clone whose
+HEAD is that lyrn's commit of the form, with no version tag on it, is pushed if
+it was not, its CI waited for, and tagged once it passed, as the first run would
+have done. Nothing is written over it again.
+
+```console
+$ lyrn template follow ../template-cli
+lacodda/template-cli: 4be1c7d0a9e2 is the cli form of lyrn 2.19.0, written by a follow that stopped before its tag - finishing it.
+The CI of 4be1c7d0a9e2 passed.
+Tagged lacodda/template-cli@v1.2.0 on 4be1c7d0a9e2, whose CI passed:
+  lyrn new my-app --template lacodda/template-cli@v1.2.0
+```
+
 Pushing and tagging are done with your own git credentials; GitHub is asked
 about the CI as for [a template from GitHub](#from-github-only-at-a-tag-whose-ci-passed).
 

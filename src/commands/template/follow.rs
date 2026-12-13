@@ -71,8 +71,23 @@ fn follow(root: &Path, dry_run: bool) -> Result<(), Box<dyn Error>> {
     let recorded = earlier.lyrn.clone().unwrap_or_default();
     let standard_now = crate::template::builtin_manifest(form).standard;
     if !material(&over, root, &recorded) {
-        say!("{slug}: the {form} form of lyrn {version} writes nothing the template does not have - nothing to follow.");
-        return Ok(());
+        // The export of this lyrn is there already: tagged, it is followed;
+        // untagged, the follow that wrote it stopped before its tag.
+        let Some(commit) = pending(root, &subject(form, version))? else {
+            say!("{slug}: the {form} form of lyrn {version} writes nothing the template does not have - nothing to follow.");
+            return Ok(());
+        };
+        say!(
+            "{slug}: {} is the {form} form of lyrn {version}, written by a follow that stopped before its tag - finishing it.",
+            github::short(&commit)
+        );
+        if dry_run {
+            say!("Nothing was written.");
+            return Ok(());
+        }
+        // The follow may have stopped before its push, too.
+        git(root, &["push", "--quiet", "origin", "HEAD"]).map_err(|e| format!("the commit is here, but the push failed: {e}"))?;
+        return tag_once_green(root, &slug, &commit, &format!("the {form} form of lyrn {version}"));
     }
 
     let standards = if earlier.standard == standard_now {
@@ -98,24 +113,48 @@ fn follow(root: &Path, dry_run: bool) -> Result<(), Box<dyn Error>> {
 
     over.write(root)?;
     git(root, &["add", "--all", "--", "."])?;
-    let subject = format!("feat: the {form} form of lyrn {version}");
+    let subject = subject(form, version);
     let body = format!("Written out again by `lyrn template follow`, from {from} to lyrn {version}: {standards}.");
     git(root, &["commit", "--quiet", "-m", &subject, "-m", &body])?;
     git(root, &["push", "--quiet", "origin", "HEAD"]).map_err(|e| format!("the commit is made here, but the push failed: {e}"))?;
     let commit = git(root, &["rev-parse", "HEAD"])?.trim().to_string();
     step!("Pushed {} to {slug}: {subject}", github::short(&commit));
+    tag_once_green(root, &slug, &commit, &format!("the {form} form of lyrn {version}"))
+}
 
-    wait_for_ci(&slug, &commit)?;
+/// The subject of the commit a follow makes: what a later follow knows its
+/// own by.
+fn subject(form: impl std::fmt::Display, version: &str) -> String {
+    format!("feat: the {form} form of lyrn {version}")
+}
+
+/// The commit a follow pushed, or was about to, and never tagged: HEAD, when
+/// it is a follow's commit of this form and lyrn and no version tag is on it.
+/// Its CI is what the first run would have waited for.
+fn pending(root: &Path, subject: &str) -> Result<Option<String>, Box<dyn Error>> {
+    if git(root, &["log", "-1", "--format=%s"])?.trim() != subject {
+        return Ok(None);
+    }
+    if git(root, &["tag", "--points-at", "HEAD"])?.lines().any(|t| is_version(t.trim())) {
+        return Ok(None);
+    }
+    Ok(Some(git(root, &["rev-parse", "HEAD"])?.trim().to_string()))
+}
+
+/// Wait for the CI of `commit`, and tag it with the next version once it
+/// passed: a tag is what says a template can be used.
+fn tag_once_green(root: &Path, slug: &str, commit: &str, what: &str) -> Result<(), Box<dyn Error>> {
+    wait_for_ci(slug, commit)?;
     let tag = next_tag(&git(root, &["tag", "--list"])?);
-    let message = format!("{tag}: the {form} form of lyrn {version}");
-    git(root, &["tag", "--annotate", &tag, "-m", &message, &commit])?;
+    let message = format!("{tag}: {what}");
+    git(root, &["tag", "--annotate", &tag, "-m", &message, commit])?;
     git(root, &["push", "--quiet", "origin", &format!("refs/tags/{tag}")]).map_err(|e| {
         Recipe::boxed(
             format!("the tag {tag} is made here, but the push failed: {e}"),
             format!("`git push origin {tag}` once it can"),
         )
     })?;
-    say!("Tagged {slug}@{tag} on {}, whose CI passed:", github::short(&commit));
+    say!("Tagged {slug}@{tag} on {}, whose CI passed:", github::short(commit));
     step!("  lyrn new my-app --template {slug}@{tag}");
     Ok(())
 }
@@ -194,10 +233,7 @@ fn next_tag(listing: &str) -> String {
     let newest = listing
         .lines()
         .map(str::trim)
-        .filter(|t| {
-            t.strip_prefix('v')
-                .is_some_and(|rest| rest.split('.').count() == 3 && rest.split('.').all(|p| p.parse::<u64>().is_ok()))
-        })
+        .filter(|t| is_version(t))
         .max_by(|a, b| crate::registries::version_cmp(a, b));
     match newest {
         None => "v1.0.0".to_string(),
@@ -206,6 +242,12 @@ fn next_tag(listing: &str) -> String {
             format!("v{}.{}.0", parts[0], parts[1] + 1)
         }
     }
+}
+
+/// A template's version tag: `v1.2.0`, and not `latest` or a pre-release.
+fn is_version(tag: &str) -> bool {
+    tag.strip_prefix('v')
+        .is_some_and(|rest| rest.split('.').count() == 3 && rest.split('.').all(|p| p.parse::<u64>().is_ok()))
 }
 
 /// Refuse a work tree with changes not yet committed: an export written over
