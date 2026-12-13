@@ -266,7 +266,7 @@ mod tests {
                 Keeper::Winget,
             ),
             (r"C:\Users\me\AppData\Local\Microsoft\WinGet\Links\lyrn.exe", Keeper::Winget),
-            (r"C:\Projects\lyrn\target\debug\lyrn.exe", Keeper::Source),
+            (r"D:\src\lyrn\target\debug\lyrn.exe", Keeper::Source),
             ("/src/lyrn/target/x86_64-unknown-linux-gnu/release/lyrn", Keeper::Source),
             // A directory called target is not a build of the source.
             ("/srv/target/bin/lyrn", Keeper::Installer),
