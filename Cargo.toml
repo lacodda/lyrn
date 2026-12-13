@@ -1,6 +1,6 @@
 [package]
 name = "lyrn"
-version = "2.27.0"
+version = "2.28.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Start a new web application on the lacodda line's stack with one command"

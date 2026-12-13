@@ -8,6 +8,12 @@ last release, which follow [Conventional Commits](https://www.conventionalcommit
 $ git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
 ```
 
+## 🎉 [2.28.0] - 2026-12-13
+
+### ✨ Features
+
+- Write llms.txt, linked only to what is there
+
 ## 🎉 [2.27.0] - 2026-12-13
 
 ### ✨ Features

@@ -1,6 +1,6 @@
 {
   "name": "create-lyrn",
-  "version": "2.27.0",
+  "version": "2.28.0",
   "description": "Start a new web application on the lacodda line's stack with one command",
   "license": "MIT",
   "author": "Kirill Lakhtachev <lahtachev@gmail.com> (https://lacodda.com)",
@@ -22,7 +22,7 @@
     "prepack": "node ../prepack.js"
   },
   "dependencies": {
-    "lyrn": "npm:lyrn@2.27.0"
+    "lyrn": "npm:lyrn@2.28.0"
   },
   "os": ["win32", "darwin", "linux"],
   "engines": {
