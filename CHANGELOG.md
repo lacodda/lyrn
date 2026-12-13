@@ -8,6 +8,22 @@ last release, which follow [Conventional Commits](https://www.conventionalcommit
 $ git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
 ```
 
+## 🎉 [2.27.0] - 2026-12-13
+
+### ✨ Features
+
+- Hold turnout.json to turnout's schema
+- Leave what turnout.json says to turnout
+
+### 📖 Documentation
+
+- Say what lyrn sends over the network, and the token it uses
+
+### 🛠️ Bug Fixes
+
+- Finish a follow that stopped before its tag
+- Keep a private path out of the keeper's test
+
 ## 🎉 [2.26.0] - 2026-12-13
 
 ### Build
