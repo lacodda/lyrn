@@ -120,6 +120,43 @@ jobs:
         run: npm publish
         working-directory: npm
 
+  # `npm create lyrn` runs create-lyrn: the `lyrn new` of the wrapper above,
+  # whose exact version it depends on - so it goes out after it. Trusted
+  # publishing can be set up only for a package npm already has: until its
+  # first version is published by hand, the job says so and passes.
+  create-lyrn:
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+          registry-url: https://registry.npmjs.org
+      - name: Check whether npm has create-lyrn, and this version of it
+        id: check
+        working-directory: npm/create
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if ! npm view create-lyrn name > /dev/null 2>&1; then
+            echo "::notice::create-lyrn is not on npm yet - its first version is published by hand, and trusted publishing takes over from there"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif npm view "create-lyrn@$version" version > /dev/null 2>&1; then
+            echo "create-lyrn $version is already on npm; nothing to do."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.publish == 'true'
+        run: npm publish
+        working-directory: npm/create
+
   # winget takes each version as a pull request to microsoft/winget-pkgs,
   # opened from the owner's account: WINGET_TOKEN is a classic token of that
   # account with the public_repo scope. Without it the job says so and passes,

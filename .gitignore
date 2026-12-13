@@ -66,7 +66,9 @@ mutants.out.old/
 __pycache__/
 
 # Docs
-docs/booknpm/README.md
+docs/book
+npm/README.md
+npm/create/README.md
 npm/lyrn
 npm/lyrn.exe
 
