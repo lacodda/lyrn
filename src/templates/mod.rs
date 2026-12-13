@@ -72,6 +72,9 @@ pub fn sources_for_host(form: Form, host: Option<&crate::host::Host>) -> Vec<Sou
 /// the installers - is part of the standard too, but its files only work
 /// together and against a particular package layout; adding them one by one
 /// beside an unknown build would add a workflow that fails on its first tag.
+/// Everything else a form writes and this list leaves out is named, with why,
+/// in `commands::adopt`'s tests: a file is adopted or the form's own, never
+/// forgotten.
 pub const STANDARD: &[&str] = &[
     "README.md",
     "LICENSE",
@@ -90,6 +93,8 @@ pub const STANDARD: &[&str] = &[
     ".github/pull_request_template.md",
     "SECURITY.md",
     "CODE_OF_CONDUCT.md",
+    // The map for an agent: its links are fitted to what the repository holds.
+    "llms.txt",
     "docs/adr/0001-record-architecture-decisions.md",
     "docs/adr/0002-dependabot-is-off.md",
     "docs/adr/README.md",

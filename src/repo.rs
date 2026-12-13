@@ -158,11 +158,38 @@ pub fn detect(root: &Path, facts: &Facts) -> Result<(Form, Option<&'static str>)
 /// Whether the repository has the file of the standard at `path`, under that
 /// name or another it is commonly kept under. The note says which.
 pub fn already_there(root: &Path, path: &Path) -> Option<String> {
+    kept_as(root, path).map(|kept| kept.note())
+}
+
+/// How a repository keeps a file of the standard it has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kept {
+    /// Under the standard's own path.
+    Itself,
+    /// Under another name it is commonly kept under: `LICENSE.md` for `LICENSE`.
+    Named(&'static str),
+    /// In a log of decisions of the repository's own: where, and its first one.
+    Log { dir: &'static str, first: String },
+}
+
+impl Kept {
+    /// What the tree of an adoption says beside the file.
+    pub fn note(&self) -> String {
+        match self {
+            Kept::Itself => "already there".to_string(),
+            Kept::Named(other) => format!("`{other}` is there"),
+            Kept::Log { dir, first } => format!("`{dir}/` keeps its own, from `{first}`"),
+        }
+    }
+}
+
+/// How the repository keeps the file of the standard at `path`, if it does.
+pub fn kept_as(root: &Path, path: &Path) -> Option<Kept> {
     if root.join(path).exists() {
-        return Some("already there".to_string());
+        return Some(Kept::Itself);
     }
     let posix = path.display().to_string().replace('\\', "/");
-    let others: &[&str] = match posix.as_str() {
+    let others: &[&'static str] = match posix.as_str() {
         "README.md" => &["README", "README.txt", "README.rst", "readme.md"],
         "LICENSE" => &["LICENSE.md", "LICENSE.txt", "LICENSE-MIT", "LICENCE", "COPYING"],
         "CHANGELOG.md" => &["CHANGELOG", "CHANGES.md", "HISTORY.md"],
@@ -171,7 +198,7 @@ pub fn already_there(root: &Path, path: &Path) -> Option<String> {
         _ => &[],
     };
     if let Some(other) = others.iter().find(|o| root.join(o).exists()) {
-        return Some(format!("`{other}` is there"));
+        return Some(Kept::Named(other));
     }
     // The decisions are one sequence, so they are adopted as one: into a
     // repository that keeps none, all of them; into one that keeps its own,
@@ -187,12 +214,171 @@ pub fn already_there(root: &Path, path: &Path) -> Option<String> {
                 .filter(|n| n.ends_with(".md"))
                 .collect();
             kept.sort();
-            if let Some(first) = kept.first() {
-                return Some(format!("`{dir}/` keeps its own, from `{first}`"));
+            if let Some(first) = kept.into_iter().next() {
+                return Some(Kept::Log { dir, first });
             }
         }
     }
     None
+}
+
+/// The files of a plan made to point only at files the repository will have.
+///
+/// A file of the standard is written for the repository a form starts, and
+/// links to what that one holds: llms.txt to CONTRIBUTING.md, a form's index of
+/// decisions to the form's own decision. Written into a repository without such
+/// a file, the link sends its reader nowhere. So a list item or a table row
+/// linking to a file that is neither there nor in the plan is taken out, with a
+/// heading left with nothing under it, and a link to a file the repository keeps
+/// under another name - `LICENSE.md` for `LICENSE` - is sent there. A link in a
+/// line of prose is left as it is: cutting the line would cut the sentence.
+pub fn point_at_what_is_there(plan: &mut crate::generate::Plan, root: &Path) {
+    let planned: Vec<String> = plan.files.iter().map(|f| posix(&f.path)).collect();
+    for file in &mut plan.files {
+        let path = posix(&file.path);
+        if !(path.ends_with(".md") || path == "llms.txt") {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(&file.contents) else { continue };
+        let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+        if let Some(fitted) = fit_links(text, |target| resolve(root, &planned, dir, target)) {
+            file.contents = fitted.into_bytes();
+        }
+    }
+}
+
+/// Where a link in a file of the standard leads, in the repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Lead {
+    /// To a file it has, or one the plan adds.
+    There,
+    /// To a file it keeps under this name, relative to the linking file.
+    Elsewhere(String),
+    /// Nowhere.
+    Gone,
+}
+
+fn resolve(root: &Path, planned: &[String], dir: &str, target: &str) -> Lead {
+    let path = target.split('#').next().unwrap_or(target);
+    let Some(full) = joined(dir, path) else { return Lead::There };
+    match kept_as(root, Path::new(&full)) {
+        Some(Kept::Itself) => Lead::There,
+        Some(Kept::Named(other)) => Lead::Elsewhere(relative(dir, other)),
+        // The index of a log the repository keeps is its own index, or the
+        // log itself when it has none.
+        Some(Kept::Log { dir: log, .. }) if full.ends_with("/README.md") => {
+            let index = format!("{log}/README.md");
+            let to = if root.join(&index).is_file() { index } else { format!("{log}/") };
+            Lead::Elsewhere(relative(dir, &to))
+        }
+        Some(Kept::Log { .. }) | None if planned.contains(&full) => Lead::There,
+        Some(Kept::Log { .. }) | None => Lead::Gone,
+    }
+}
+
+/// `target` read from a file in `dir`, as a path from the top of the
+/// repository; `None` for one that leaves it.
+fn joined(dir: &str, target: &str) -> Option<String> {
+    let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// `path`, from the top of the repository, as a link from a file in `dir`.
+fn relative(dir: &str, path: &str) -> String {
+    let from: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
+    let to: Vec<&str> = path.split('/').collect();
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut out = "../".repeat(from.len() - common);
+    out.push_str(&to[common..].join("/"));
+    out
+}
+
+/// The links of a Markdown line that lead into the repository: no address, no
+/// anchor alone, no placeholder.
+fn relative_links(line: &str) -> Vec<&str> {
+    let mut links = Vec::new();
+    let mut rest = line;
+    while let Some(at) = rest.find("](") {
+        rest = &rest[at + 2..];
+        let Some(end) = rest.find(')') else { break };
+        let target = &rest[..end];
+        if !(target.is_empty() || target.contains(':') || target.starts_with('#') || target.starts_with('<') || target.contains("{{")) {
+            links.push(target);
+        }
+        rest = &rest[end..];
+    }
+    links
+}
+
+/// `text` with every link sent where `lead` says; `None` when nothing changed.
+fn fit_links(text: &str, lead: impl Fn(&str) -> Lead) -> Option<String> {
+    let mut changed = false;
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let item = ["- ", "* ", "| "].iter().any(|p| trimmed.starts_with(p));
+        let mut fitted = line.to_string();
+        let mut gone = false;
+        for target in relative_links(line) {
+            match lead(target) {
+                Lead::There => {}
+                Lead::Elsewhere(other) => {
+                    fitted = fitted.replace(&format!("]({target})"), &format!("]({other})"));
+                    changed = true;
+                }
+                Lead::Gone if item => gone = true,
+                Lead::Gone => {}
+            }
+        }
+        if gone {
+            changed = true;
+        } else {
+            lines.push(fitted);
+        }
+    }
+    if !changed {
+        return None;
+    }
+    // A heading whose section lost every line goes, with the blank line after it.
+    let level = |line: &str| line.chars().take_while(|c| *c == '#').count();
+    let mut kept: Vec<String> = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = &lines[at];
+        if level(line) > 0 {
+            let next = lines[at + 1..].iter().find(|l| !l.trim().is_empty());
+            if next.is_none_or(|n| (1..=level(line)).contains(&level(n))) {
+                at += 1;
+                if lines.get(at).is_some_and(|l| l.trim().is_empty()) {
+                    at += 1;
+                }
+                continue;
+            }
+        }
+        kept.push(line.clone());
+        at += 1;
+    }
+    while kept.last().is_some_and(|l| l.trim().is_empty()) {
+        kept.pop();
+    }
+    let mut out = kept.join("\n");
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    Some(out)
+}
+
+fn posix(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// A log of decisions a repository keeps: where it is, and its decisions' file
@@ -352,5 +538,37 @@ mod tests {
         assert_eq!(facts.lyrn_form, Some(Form::Cli));
         assert_eq!(facts.mark.as_deref(), Some("placeholder"));
         assert_eq!(facts.standard.as_deref(), Some("2026.10"));
+    }
+
+    /// A list item or a row linking nowhere goes, a heading left empty goes
+    /// with it, a link to a file kept under another name is sent there, and
+    /// prose is left alone.
+    #[test]
+    fn links_lead_only_where_the_repository_has_a_file() {
+        let text = "# Demo\n\nSee [the guide](GUIDE.md) for more.\n\n## Docs\n\n- [README](README.md): it\n- [Contributing](CONTRIBUTING.md): how\n\n## Optional\n\n- [License](LICENSE): MIT\n- [Gone](GONE.md): nothing\n\n## Last\n\n| [0003](0003-x.md) | form's own |\n";
+        let lead = |target: &str| match target {
+            "README.md" => Lead::There,
+            "LICENSE" => Lead::Elsewhere("LICENSE.md".to_string()),
+            _ => Lead::Gone,
+        };
+        assert_eq!(
+            fit_links(text, lead).unwrap(),
+            "# Demo\n\nSee [the guide](GUIDE.md) for more.\n\n## Docs\n\n- [README](README.md): it\n\n## Optional\n\n- [License](LICENSE.md): MIT\n"
+        );
+        assert_eq!(fit_links("- [README](README.md)\n", |_| Lead::There), None, "nothing to fit is no change");
+    }
+
+    #[test]
+    fn a_link_is_read_from_the_file_s_own_directory() {
+        assert_eq!(joined("docs/adr", "0003-x.md").as_deref(), Some("docs/adr/0003-x.md"));
+        assert_eq!(joined("docs/adr", "../../LICENSE").as_deref(), Some("LICENSE"));
+        assert_eq!(joined("", "../outside"), None);
+        assert_eq!(relative("", "doc/adr/"), "doc/adr/");
+        assert_eq!(relative("docs/adr", "LICENSE.md"), "../../LICENSE.md");
+        assert_eq!(relative("docs/adr", "docs/adr/README.md"), "README.md");
+        assert_eq!(
+            relative_links("- [a](A.md) and [b](https://x.y/B.md) and [c](#c) [d](D.md#part)"),
+            ["A.md", "D.md#part"]
+        );
     }
 }

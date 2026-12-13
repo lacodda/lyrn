@@ -2,12 +2,13 @@
 //!
 //! The files are the ones `lyrn adopt` would add - the same template, the same
 //! list, the same rule for a file kept under another name - so the doctor's
-//! finding and adopt's tree can never disagree about what is missing.
+//! finding and adopt's tree can never disagree about what is missing. In a lyrn
+//! project `--fix` writes a missing one back, as adopt's own reckoning has it.
 
 use std::path::Path;
 
 use super::{Finding, Outcome, Repair, Repo, plural, some_of, summary};
-use crate::commands::assets;
+use crate::commands::{adopt, assets};
 use crate::repo::already_there;
 use crate::template::{self, Kind};
 use crate::templates::{self, dowel};
@@ -100,6 +101,24 @@ pub fn check(repo: &Repo) -> Outcome {
             );
         }
         return Outcome::from_findings(findings, || format!("all {} files of the `{form}` standard", files.len()));
+    }
+
+    // A lyrn project lacks only what the standard gained since, or what was
+    // deleted: each file is written back as adopt writes it, fitted to the
+    // repository, from the same reckoning - never a second rendering of it.
+    if facts.has_lyrn_toml
+        && let Ok(adoption) = adopt::plan(&repo.root, repo, facts, &adopt::Asked::default(), false, |_| {})
+        && !adoption.missing.files.is_empty()
+    {
+        for file in adoption.missing.files {
+            let path = file.path.to_string_lossy().replace('\\', "/");
+            findings.push(
+                Finding::fail(format!("{path}, a file of the `{form}` standard, is missing"))
+                    .fix("`lyrn doctor --fix` writes it as `lyrn adopt` would, and touches nothing that is there")
+                    .repair(Repair::new(path, file.contents, "written as `lyrn adopt` writes it")),
+            );
+        }
+        return Outcome::Found(findings);
     }
 
     let what = if facts.has_lyrn_toml {
@@ -259,6 +278,55 @@ mod tests {
         }
         let repo = Repo::on_disk(dir.path());
         (dir, repo)
+    }
+
+    /// A lyrn project that lacks a file of the standard is told so file by
+    /// file, and `--fix` writes each back exactly as `lyrn adopt` would; a
+    /// repository that is not one yet is adopt's to bring, whole.
+    #[test]
+    fn a_missing_file_of_a_lyrn_project_is_written_back_as_adopt_writes_it() {
+        use crate::model::Form;
+        use crate::repo::Facts;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"demo-app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(root.join("CONTRIBUTING.md"), "# Contributing\n").unwrap();
+        let asked = adopt::Asked {
+            form: Some(Form::Cli),
+            ..Default::default()
+        };
+        let adoption = adopt::plan(root, &Repo::on_disk(root), &Facts::read(root).unwrap(), &asked, false, |_| {}).unwrap();
+        crate::generate::write(&adoption.missing, root).unwrap();
+        let llms = std::fs::read(root.join("llms.txt")).unwrap();
+        assert!(String::from_utf8_lossy(&llms).contains("[Contributing](CONTRIBUTING.md)"));
+        assert!(matches!(check(&Repo::on_disk(root)), Outcome::Pass(_)), "{:?}", check(&Repo::on_disk(root)));
+
+        std::fs::remove_file(root.join("llms.txt")).unwrap();
+        let Outcome::Found(findings) = check(&Repo::on_disk(root)) else {
+            panic!("a lyrn project without llms.txt passed");
+        };
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].what.starts_with("llms.txt, a file of the `cli` standard"), "{}", findings[0].what);
+        let repair = findings[0].repair.as_ref().expect("a missing file of a lyrn project is written back by --fix");
+        assert_eq!(repair.path, "llms.txt");
+        assert_eq!(repair.contents, llms, "--fix writes another llms.txt than adopt");
+
+        std::fs::remove_file(root.join("lyrn.toml")).unwrap();
+        let Outcome::Found(findings) = check(&Repo::on_disk(root)) else {
+            panic!("a repository with neither lyrn.toml nor llms.txt passed");
+        };
+        assert!(findings.iter().all(|f| f.repair.is_none()), "{findings:?}");
+        assert!(
+            findings.iter().any(|f| f.fix.as_deref().is_some_and(|fix| fix.contains("`lyrn adopt`"))),
+            "{findings:?}"
+        );
     }
 
     const CHOSEN: &str = "[project]\nname = \"demo\"\nform = \"cli\"\nmark = \"chosen\"\n";

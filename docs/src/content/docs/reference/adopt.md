@@ -23,6 +23,7 @@ standard every repository carries whatever its code does:
 | `.github/workflows/shopfronts.yml` | [`lyrn check`](/reference/check/) on every push: the README, the manifests and the site agree |
 | `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` | Reports and changes arrive with what is needed to act on them |
 | `SECURITY.md`, `CODE_OF_CONDUCT.md` | Where a vulnerability is reported, and how people treat each other |
+| `llms.txt` | The map an agent reads first: the README, the contributing guide, the decisions, the changelog - linked only where the repository has them |
 | `docs/adr/0001-record-architecture-decisions.md`, `0002-dependabot-is-off.md`, `README.md` | The decision log, started |
 | `rustfmt.toml`, `deny.toml` | The line's formatting, and what the audit holds crates to - for the Rust forms |
 | `tools/check-licenses.mjs` | What the audit holds packages to - for the forms with packages at the top |
@@ -31,9 +32,11 @@ standard every repository carries whatever its code does:
 The release contour - release and publish workflows, the npm wrapper, the
 installers - is part of the standard too, but its files only work together and
 against one package layout, so they are not added one by one beside a build
-lyrn did not make. `CONTRIBUTING.md` and `llms.txt` describe the repository's
-own layout and gate, which a form's version would get wrong, so they are not
-added either.
+lyrn did not make. `CONTRIBUTING.md` describes the repository's own layout and
+gate, which a form's version would get wrong, so it is not added either; nor is
+the form's code, or a decision only the form makes about its layout. Everything
+else `lyrn new` writes, `adopt` adds: lyrn's tests hold the two to each other
+file by file, so a file the standard gains is never left out of an adoption.
 
 ## What it reads
 
@@ -66,6 +69,11 @@ started:
   [`lyrn doctor`](/reference/doctor/#audit) says what it misses.
 - **A desktop app in a Cargo workspace is audited from the workspace**, where its
   `Cargo.lock` is, rather than from `src-tauri/`.
+- **Links lead only to what is there.** `llms.txt` links the contributing guide
+  only where the repository has one, the licence under the name it keeps it -
+  `LICENSE.md` - and a log of decisions of its own where it is. The index of
+  decisions lists only the ones added: a `workspace`'s own third decision, about
+  the layout the form starts with, is not one of them.
 
 ## What is already there
 
@@ -84,7 +92,7 @@ The tree shown before writing says which files are kept and why:
 
 ```console
 $ lyrn adopt --dry-run
-Would add 20 files to `.` as a `cli` project; 3 of its standard are already there:
+Would add 21 files to `.` as a `cli` project; 3 of its standard are already there:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/
@@ -112,6 +120,7 @@ Would add 20 files to `.` as a `cli` project; 3 of its standard are already ther
   ├── SECURITY.md
   ├── cliff.toml
   ├── deny.toml
+  ├── llms.txt
   ├── lyrn.toml
   └── rustfmt.toml
 ```

@@ -19,6 +19,11 @@ the newest, merging each change into the files as they are now, and
 never changes once a release of lyrn has carried it: a later change to a file of
 the standard is a new version, and a second one in a month is `2026.11.1`.
 
+## 2026.12.1
+
+- llms.txt is a file of the standard: the map an agent reads first, to the README, the contributing guide, the decisions and the changelog. `lyrn adopt` writes it as `lyrn new` always has, its links fitted to what the repository holds - a CONTRIBUTING.md it does not have is left out, a licence kept as LICENSE.md is linked under that name, a log of decisions of its own is linked where it is. `lyrn upgrade` brings it where there is none and never merges into one that is there, and in a lyrn project without it `lyrn doctor` says so and `--fix` writes it as adopt would.
+- Nothing adopt or upgrade writes links to a file the repository will not have: the index of decisions of a workspace, mono, plugin or tauri-plugin repository adopted without the form's own third decision no longer lists it, and `lyrn upgrade` takes that row out of an index adopted before.
+
 ## 2026.12
 
 - .mailmap is a file of the standard: who is who in the history, starting with the author by the global git identity. `lyrn new` writes it into the first commit, `lyrn adopt` and `lyrn upgrade` bring it where there is none and never merge into one that is there, and on CI - where a runner has no identity of its own - `lyrn doctor` holds every author to it.

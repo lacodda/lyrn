@@ -86,10 +86,16 @@ to that.
 Every file of the standard for the repository's form is there: licence,
 changelog and `cliff.toml`, editor and git settings, the CI gate and the audit,
 the security policy and code of conduct, issue and pull request templates, the
-first ADRs, the shopfront workflow, and `lyrn.toml`. The list is exactly the
-one [`lyrn adopt`](/reference/adopt/) writes, with the same rule for a file
-kept under another name, so running `lyrn adopt` satisfies it. The form comes
-from `lyrn.toml`, or is read from the repository the way `adopt` reads it.
+first ADRs, the shopfront workflow, `llms.txt`, and `lyrn.toml`. The list is
+exactly the one [`lyrn adopt`](/reference/adopt/) writes, with the same rule for
+a file kept under another name, so running `lyrn adopt` satisfies it. The form
+comes from `lyrn.toml`, or is read from the repository the way `adopt` reads it.
+
+In a lyrn project - one with a `lyrn.toml` - each missing file is a finding of
+its own, and `--fix` writes it back exactly as `lyrn adopt` would, its links
+fitted to what the repository holds: a project adopted before the standard had
+`llms.txt` gets one that links its own contributing guide only if it has one.
+A repository that is not a lyrn project yet is `lyrn adopt`'s to bring.
 
 A file still holding a place [`lyrn upgrade`](/reference/upgrade/) left for a
 person - the `<<<<<<< yours` markers - fails, lyrn.toml included, which then

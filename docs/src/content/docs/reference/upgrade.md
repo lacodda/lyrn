@@ -53,7 +53,12 @@ standard did not change, whatever the repository says in it.
 | `kept` | The repository keeps the file under another name (`LICENSE.md`), its own decision log in `docs/adr/`, or a file the standard dropped and the repository changed |
 
 The README is never merged: it is the product's words, and the standard's
-README was only ever their first draft. The changelog is not merged either,
+README was only ever their first draft. `.mailmap` and `llms.txt` are brought
+where there are none and never merged into one that is there: who is who in
+the history, and the map an agent reads, are the repository's own once written.
+What the standard brings links only to what the repository will have - an
+`llms.txt` without a contributing guide it lacks, an index of decisions without
+a form's own decision that adoption never wrote. The changelog is not merged either,
 but split: its releases are the repository's and stay as they are, and the
 header above them - the text `cliff.toml` writes there - is the standard's,
 since `git cliff --prepend` keeps it on top only while the two are the same. A

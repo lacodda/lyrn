@@ -41,7 +41,7 @@ use crate::host;
 use crate::model::Form;
 use crate::out;
 use crate::prepare;
-use crate::repo::{Facts, already_there, origin_repo};
+use crate::repo::{Facts, already_there, origin_repo, point_at_what_is_there};
 use crate::standard::{self, Revision};
 use crate::systems;
 use crate::template::{self, Kind, Origin, Spec, github};
@@ -49,6 +49,10 @@ use crate::templates;
 
 /// The files of the standard an upgrade leaves to the repository.
 const NEVER_MERGED: &[&str] = &["README.md"];
+
+/// The files of the standard an upgrade brings where there are none, and
+/// leaves to the repository where there are.
+const ITS_OWN_ONCE_THERE: &[&str] = &[".mailmap", "llms.txt"];
 
 pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
     let root = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
@@ -305,7 +309,8 @@ fn template_sides(root: &Path, facts: &Facts, stamp: &Stamp, owner: &str, repo: 
         .set("template_revision", &stamp.revision)
         .set("lyrn_version", &stamp.version);
     let old = generate::plan_with(&templates::standard_files(&old_native.files), &old_native.manifest, &was, &stamp.with)?;
-    let new = generate::plan_with(&templates::standard_files(&new_native.files), &new_native.manifest, &current, &stamp.with)?;
+    let mut new = generate::plan_with(&templates::standard_files(&new_native.files), &new_native.manifest, &current, &stamp.with)?;
+    point_at_what_is_there(&mut new, root);
 
     let (from_standard, to_standard) = (&old_native.manifest.standard, &new_native.manifest.standard);
     let crossed = if from_standard != to_standard && standard::find(from_standard).is_some() {
@@ -438,7 +443,10 @@ fn render(root: &Path, facts: &Facts, stamp: &Stamp, from: &Revision) -> Result<
         .set("lyrn_version", &stamp.version);
 
     let old = generate::plan_with(&then, &from.manifest(), &was, &stamp.with)?;
-    let new = generate::plan_with(&templates::standard_files(&native.files), &native.manifest, &now, &stamp.with)?;
+    let mut new = generate::plan_with(&templates::standard_files(&native.files), &native.manifest, &now, &stamp.with)?;
+    // Today's standard links only to what the repository will have: an index
+    // of decisions adopted without the form's own loses that row.
+    point_at_what_is_there(&mut new, root);
     Ok((old, new))
 }
 
@@ -554,10 +562,11 @@ fn plan(root: &Path, old: &Plan, new: &Plan, from: &str, to: &str) -> Result<Vec
                 }
                 None => steps.push(step(Action::Add, "", Some(theirs))),
             },
-            // Who is who in the history is the repository's own list: the
-            // standard brings the file where there is none, and never merges
-            // its example into one that names people already.
-            (_, Some(_), Some(_)) if path == Path::new(".mailmap") => {}
+            // Who is who in the history, and the map an agent reads, are the
+            // repository's own once they are there: the standard brings the
+            // file where there is none, and never merges its first draft into
+            // one that already says the repository's own.
+            (_, Some(_), Some(_)) if ITS_OWN_ONCE_THERE.iter().any(|p| Path::new(p) == path) => {}
             (base, Some(ours), Some(theirs)) if path == Path::new(CHANGELOG) => {
                 if keeps_its_own_header(root, &ours, base.as_deref(), text(old, Path::new(CLIFF)).as_deref()) {
                     continue;
@@ -1151,6 +1160,44 @@ mod tests {
         let after = step.after.as_deref().unwrap();
         assert!(after.contains("  frontend:\n"), "the repository's job is kept:\n{after}");
         assert_eq!(summary::unwaited(after), Some(Vec::new()), "the summary waits for every job:\n{after}");
+    }
+
+    /// An index of decisions adopted before lists the form's own third
+    /// decision, which adoption never wrote: the upgrade takes that row out.
+    /// The map an agent reads is the repository's once it is there.
+    #[test]
+    fn an_adopted_index_loses_the_row_of_a_decision_it_never_had() {
+        let (dir, old, _) = on_the_oldest(Form::Workspace);
+        let root = dir.path();
+        let index = Path::new("docs/adr/README.md");
+        assert!(read(root, index).unwrap().contains("[0003]"), "the oldest index listed the form's own decision");
+        assert!(!root.join("docs/adr/0003-the-logic-lives-in-a-library-crate.md").exists());
+        std::fs::write(root.join("llms.txt"), "# demo-app\n\nIts own map.\n").unwrap();
+
+        // Today's standard, as upgrade renders it for this repository now.
+        let facts = Facts {
+            accent: Some("#6D7BF2".to_string()),
+            description: Some("A demo of the line's standard.".to_string()),
+            ..Facts::default()
+        };
+        let stamp = Stamp {
+            name: "demo-app".to_string(),
+            form: Form::Workspace,
+            source: "lyrn".to_string(),
+            revision: "2.10.0".to_string(),
+            version: "2.10.0".to_string(),
+            standard: OLDEST.to_string(),
+            with: Vec::new(),
+        };
+        let (_, new) = render(root, &facts, &stamp, &standard::find(OLDEST).unwrap()).unwrap();
+        let steps = plan(root, &old, &new, "a", "b").unwrap();
+        let step = steps.iter().find(|s| s.path == index).expect("the index is brought up to date");
+        let after = step.after.as_deref().unwrap();
+        assert!(!after.contains("[0003]") && after.contains("[0002]"), "{after}");
+        assert!(
+            steps.iter().all(|s| s.path != Path::new("llms.txt")),
+            "the repository's own llms.txt was touched"
+        );
     }
 
     #[test]
