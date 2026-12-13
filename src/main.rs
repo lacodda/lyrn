@@ -107,6 +107,7 @@ fn main() -> ExitCode {
         cli::Command::Forms(args) => commands::forms::run(args),
         cli::Command::Add(args) => commands::add::run(args),
         cli::Command::Template(command) => commands::template::run(command),
+        cli::Command::Update => commands::update::run(),
         cli::Command::Completions(args) => {
             use clap::CommandFactory;
             // Generated whole, then written: clap_complete panics on a failed

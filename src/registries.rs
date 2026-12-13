@@ -35,6 +35,18 @@ pub fn package_list(slug: &str) -> Result<Option<String>, String> {
     get(&format!("{}/{slug}/HEAD/packages.json", github_raw().trim_end_matches('/')), "application/json")
 }
 
+/// A file of `slug` as it is at `rev`, read raw; `None` when there is no
+/// such file there.
+pub fn raw_file(slug: &str, rev: &str, path: &str) -> Result<Option<String>, String> {
+    get(&format!("{}/{slug}/{rev}/{path}", github_raw().trim_end_matches('/')), "text/plain")
+}
+
+/// Where the releases of `slug` are: the page the line's installers read the
+/// newest tag from and download the archives under.
+pub fn releases_of(slug: &str) -> String {
+    format!("{}/{slug}/releases", github().trim_end_matches('/'))
+}
+
 fn client(redirects: bool) -> Result<Client, String> {
     let mut builder = Client::builder()
         .user_agent(concat!("lyrn/", env!("CARGO_PKG_VERSION"), " (https://lyrn.lacodda.com)"))

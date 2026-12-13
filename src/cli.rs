@@ -82,6 +82,8 @@ pub enum Command {
     Template(TemplateCommand),
     /// Print the script that completes lyrn's commands, flags and their values in a shell
     Completions(CompletionsArgs),
+    /// Put the newest release of lyrn in place of this one, or name the command of the package manager that keeps it
+    Update,
 }
 
 #[derive(clap::Args)]

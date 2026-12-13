@@ -136,6 +136,7 @@ $ lyrn changelog --screens       # a version's images, into its section of the c
 $ lyrn forms                     # the forms, their add-ons, and your own templates
 $ lyrn template check [path]     # hold a template to what lyrn accepts
 $ lyrn completions <shell>       # the script that completes commands and flags in bash, zsh, fish, PowerShell
+$ lyrn update                    # the newest release in place of this one, or the package manager's command
 ```
 
 | Option | What it does |
