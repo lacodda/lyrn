@@ -8,6 +8,34 @@ last release, which follow [Conventional Commits](https://www.conventionalcommit
 $ git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
 ```
 
+## 🎉 [2.26.0] - 2026-12-13
+
+### Build
+
+- Take css-what 8.1 under svgo, past three advisories
+
+### ✨ Features
+
+- Start a project with npm create lyrn
+- Move lyrn on to its newest release
+
+### 📖 Documentation
+
+- Show every form in a gallery, with what it looks like
+- List the installers in the README, and how lyrn moves on
+
+### 🛟 Miscellaneous Tasks
+
+- Write lacodda/lyrn-demo again after every release
+- Submit each version to winget once WINGET_TOKEN is set
+
+### 🛠️ Bug Fixes
+
+- Read a build of the source the same on every system
+- Keep a space after a name as long as the column
+- Take css-what 8.1 under the docs site's svgo
+- Ask a program for Windows alone for no install.sh
+
 ## 🎉 [2.25.0] - 2026-12-07
 
 ### ✨ Features
