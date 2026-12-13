@@ -125,7 +125,7 @@ jobs:
   # publishing can be set up only for a package npm already has: until its
   # first version is published by hand, the job says so and passes.
   create-lyrn:
-    needs: npm
+    needs: [release, npm]
     runs-on: ubuntu-latest
     permissions:
       id-token: write

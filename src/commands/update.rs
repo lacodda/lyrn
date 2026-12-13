@@ -20,7 +20,7 @@
 //! the directory has to say it is the release asked for.
 
 use std::error::Error;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::fail::Recipe;
@@ -74,7 +74,7 @@ impl Keeper {
             Keeper::Homebrew
         } else if has("/.cargo/bin/") || cargo_home.is_some_and(|home| path.parent() == Some(&home.join("bin"))) {
             Keeper::Cargo
-        } else if built_from_source(path) {
+        } else if built_from_source(&text) {
             Keeper::Source
         } else {
             Keeper::Installer
@@ -113,19 +113,18 @@ impl Keeper {
     }
 }
 
-/// Whether `path` is a program cargo built in a `target` directory:
-/// `target/debug/lyrn`, `target/release/lyrn`, or the same under a target
-/// triple. A `target/tmp` or a directory merely called target is not.
-fn built_from_source(path: &Path) -> bool {
-    let parts: Vec<String> = path
-        .components()
-        .filter_map(|c| match c {
-            Component::Normal(part) => Some(part.to_string_lossy().to_ascii_lowercase()),
-            _ => None,
-        })
-        .collect();
-    let profile = |at: usize| parts.get(at).is_some_and(|p| p == "debug" || p == "release");
-    parts.iter().enumerate().any(|(i, part)| part == "target" && (profile(i + 1) || profile(i + 2)))
+/// Whether `path` - with forward slashes, lowercased, as `of_path` reads it,
+/// so a Windows path reads the same on every system - is a program cargo
+/// built in a `target` directory: `target/debug/lyrn`, `target/release/lyrn`,
+/// or the same under a target triple. A `target/tmp` or a directory merely
+/// called target is not.
+fn built_from_source(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let profile = |at: usize| parts.get(at).is_some_and(|p| *p == "debug" || *p == "release");
+    parts
+        .iter()
+        .enumerate()
+        .any(|(i, part)| *part == "target" && (profile(i + 1) || profile(i + 2)))
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
