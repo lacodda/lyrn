@@ -15,6 +15,11 @@ fn json(path: &str) -> serde_json::Value {
 
 /// create-lyrn is released with lyrn: the same number, an exact pin on the
 /// wrapper of that number, and the same words on its npm page.
+///
+/// The pin is written `npm:lyrn@X.Y.Z` rather than `X.Y.Z`: the release moves
+/// a manifest's own `version` and every `lyrn@X.Y.Z` in a text, but not a
+/// bare number under `dependencies`, which it leaves as someone else's. npm
+/// installs the alias as `node_modules/lyrn` all the same.
 #[test]
 fn create_lyrn_moves_with_the_wrapper_it_runs() {
     let create = json("npm/create/package.json");
@@ -22,7 +27,11 @@ fn create_lyrn_moves_with_the_wrapper_it_runs() {
     let version = env!("CARGO_PKG_VERSION");
     assert_eq!(create["name"], "create-lyrn");
     assert_eq!(create["version"], version, "npm/create/package.json");
-    assert_eq!(create["dependencies"]["lyrn"], version, "create-lyrn runs a lyrn of another version");
+    assert_eq!(
+        create["dependencies"]["lyrn"],
+        format!("npm:lyrn@{version}"),
+        "create-lyrn runs a lyrn of another version, or names it so the release cannot move it"
+    );
     assert_eq!(create["description"], wrapper["description"]);
     assert_eq!(create["bin"]["create-lyrn"], "index.js");
 

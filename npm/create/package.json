@@ -22,7 +22,7 @@
     "prepack": "node ../prepack.js"
   },
   "dependencies": {
-    "lyrn": "2.25.0"
+    "lyrn": "npm:lyrn@2.26.0"
   },
   "os": ["win32", "darwin", "linux"],
   "engines": {
