@@ -6,7 +6,7 @@ earlier one says so; the earlier one is marked superseded rather than deleted.
 | # | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-one-stack.md) | One stack, assembled to the end | Accepted |
-| [0002](0002-no-telemetry.md) | No telemetry | Accepted |
+| [0002](0002-no-telemetry.md) | No telemetry | Accepted; network access superseded by [0015](0015-what-lyrn-sends-over-the-network-and-the-token-it-uses.md) |
 | [0003](0003-addons-not-defaults.md) | Optional pieces are add-ons, not defaults | Accepted |
 | [0004](0004-service-not-two-forms.md) | One service form, not two | Accepted |
 | [0005](0005-forms-are-placed-by-rule.md) | A derived form places its files by rule, not by list | Accepted |
@@ -19,3 +19,4 @@ earlier one says so; the earlier one is marked superseded rather than deleted.
 | [0012](0012-the-mark-in-lyrn-toml-says-what-assets-holds.md) | The mark in lyrn.toml says what assets/ holds | Accepted |
 | [0013](0013-a-dowel-block-is-not-an-add-on.md) | A dowel block is not an add-on | Accepted |
 | [0014](0014-one-check-for-a-release-tag.md) | One check for a release tag | Accepted |
+| [0015](0015-what-lyrn-sends-over-the-network-and-the-token-it-uses.md) | What lyrn sends over the network, and the token it uses | Accepted |

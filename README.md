@@ -256,6 +256,14 @@ move to Vite directly, which is what the 1.x templates were producing
 configuration for anyway.
 <!-- /historical versions -->
 
+## Privacy
+
+lyrn collects nothing and has no server. It reaches the network only when a
+command you run needs to - GitHub and the package registries - and a GitHub
+token it finds in `GH_TOKEN`, `GITHUB_TOKEN` or `gh auth token` goes to
+GitHub's API and nowhere else, and is never stored. What each command sends:
+[Privacy](https://lyrn.lacodda.com/privacy/).
+
 ## Contributing
 
 The gate, where things live and how commits are written:

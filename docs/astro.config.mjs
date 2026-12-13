@@ -47,6 +47,7 @@ export default defineConfig({
 					label: 'Reference',
 					items: [{ autogenerate: { directory: 'reference' } }],
 				},
+				{ label: 'Privacy', slug: 'privacy' },
 			],
 		}),
 		llms({ title, description }),

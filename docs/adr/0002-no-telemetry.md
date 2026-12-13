@@ -1,6 +1,7 @@
 # ADR 0002: No telemetry
 
-- Status: accepted
+- Status: accepted; its account of network access is superseded by
+  [ADR 0015](0015-what-lyrn-sends-over-the-network-and-the-token-it-uses.md)
 - Date: 2026-09-01
 
 ## Context
