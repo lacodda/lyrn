@@ -1,0 +1,158 @@
+---
+title: Gallery
+description: Every form lyrn starts a project in - what it is for, the command, what it looks like, and the gate it ships with.
+---
+
+Each form below is generated, built and held to its own gate on Linux, macOS
+and Windows on every push to lyrn, and started the way a person starts it -
+dependencies installed, the first commit made - then held to its own
+`lyrn doctor` and `lyrn check`. A form that does not build does not ship. The
+pictures are of projects `lyrn new` wrote, as they came out.
+
+Three of them can be read whole on GitHub:
+[lacodda/lyrn-demo](https://github.com/lacodda/lyrn-demo) is the `spa` form,
+written again by every release of lyrn, so its history says what each
+release changed in a new project; and
+[lacodda/template-spa](https://github.com/lacodda/template-spa) and
+[lacodda/template-cli](https://github.com/lacodda/template-cli) are the
+`spa` and `cli` forms as templates to start from or fork.
+
+What every form writes besides its code - CI and an audit, a changelog,
+the first decisions, a security policy, the release - is the same standard:
+[What the standard puts in](/concepts/what-the-standard-puts-in/). What each
+add-on writes: [Forms](/reference/forms/).
+
+## spa
+
+A single-page app: Vite, React, TypeScript, Tailwind and the dowel design
+system, wearing one accent colour.
+
+```console
+$ lyrn new my-app --form spa
+Created 49 files in `my-app`.
+```
+
+![The first screen of a new spa: its name, the description it was given, and a dowel button](../../assets/gallery/spa.png)
+
+`--with router,tanstack-query,auth,pwa` adds screens at addresses, server
+state, a sign-in and an installable app, in any combination. A screen of
+dowel's comes with its parts by `--with block:<name>` - here `list-detail`,
+mounted on the first screen:
+
+![dowel's list-detail block: a searchable list of releases beside the one that is open](../../assets/gallery/spa-list-detail.png)
+
+The gate is `pnpm lint` - eslint, `tsc --noEmit` and the tests - and
+`pnpm build`. Read one whole: [lacodda/lyrn-demo](https://github.com/lacodda/lyrn-demo).
+
+## cli
+
+A command-line tool in Rust: clap, anyhow and dialoguer, an output layer that
+serves a terminal, a pipe and `--quiet` alike, and the installers, the npm
+wrapper and the release that put it on a machine.
+
+```console
+$ lyrn new my-tool --form cli
+Created 49 files in `my-tool`.
+```
+
+`--with keyring` keeps secrets in the system's keyring, never in a config
+file; `--with self-update` adds a command that reads the releases page. The
+gate is `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` -
+the tests run the installers against a release served from the machine.
+Read one whole: [lacodda/template-cli](https://github.com/lacodda/template-cli).
+
+## desktop
+
+A desktop app: Tauri 2 around the spa stack, with a Rust command already
+wired to the window.
+
+```console
+$ lyrn new my-app --form desktop
+Created 58 files in `my-app`.
+```
+
+![The first screen of a new desktop app: its name, its description and a button that calls Rust](../../assets/gallery/desktop.png)
+
+`--with i18n` adds i18next, with a gate that holds every locale to the
+source. The gate is the spa's and the cli's together: `pnpm lint` and
+`pnpm build`, then `cargo fmt`, `clippy` and `test` in `src-tauri`.
+
+## service
+
+An HTTP service: axum and sqlx on Postgres, with migrations, a health
+endpoint, tests against a real database, and a stand it goes up on through
+turnout.
+
+```console
+$ lyrn new my-service --form service
+Created 46 files in `my-service`.
+```
+
+`--with spa` compiles a web UI into the binary and serves it; `--with demo`
+fills an empty database with made-up data and refuses one with real data in
+it. The gate is `cargo fmt`, `clippy` and `test`, with Postgres beside it.
+
+## workspace
+
+A Cargo workspace: a library crate with the logic, and the CLI that uses it -
+for a core that something else will want too.
+
+```console
+$ lyrn new my-tool --form workspace
+Created 54 files in `my-tool`.
+```
+
+It takes the cli's add-ons, and its gate is the cli's across the workspace.
+
+## mono
+
+A pnpm monorepo publishing a TypeScript package to npm, built, typed and
+tested.
+
+```console
+$ lyrn new my-package --form mono
+Created 43 files in `my-package`.
+```
+
+`--with stand` adds a Vite page in the workspace where the package runs. The
+gate is `pnpm lint` and `pnpm build`.
+
+## plugin
+
+A plugin for a host of the line - kilna, kasl or sefy: an executable that
+speaks the host's JSON protocol over stdio, with tests of that protocol.
+
+```console
+$ lyrn new my-plugin --form plugin --host kilna
+Created 36 files in `my-plugin`.
+```
+
+`--with source` answers the requests kasl asks besides. The gate is
+`cargo fmt`, `clippy` and `test`.
+
+## tauri-plugin
+
+Both halves of a Tauri 2 plugin: the Rust crate with its commands and
+permissions, and the npm package that calls it.
+
+```console
+$ lyrn new my-plugin --form tauri-plugin
+Created 45 files in `my-plugin`.
+```
+
+The gate runs both: `cargo fmt`, `clippy` and `test`, then `pnpm lint`,
+`pnpm test` and `pnpm build`.
+
+## docs
+
+A documentation site added to a repository that has none: Starlight, an
+`llms.txt`, a page per command of a CLI, and an audit of its own.
+
+```console
+$ lyrn new my-tool --form docs
+Added 20 files in `.`.
+```
+
+This site is built the same way. `lyrn docs ref` writes a command's page from its `--help`,
+and `lyrn docs check` holds the site to the program: every command and flag
+with a page, every link answering. The gate is `pnpm build` in `docs/`.

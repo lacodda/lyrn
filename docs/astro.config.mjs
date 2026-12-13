@@ -38,6 +38,7 @@ export default defineConfig({
 			},
 			sidebar: [
 				{ label: 'Getting Started', slug: 'getting-started' },
+				{ label: 'Gallery', slug: 'gallery' },
 				{
 					label: 'Concepts',
 					items: [{ autogenerate: { directory: 'concepts' } }],

@@ -268,3 +268,34 @@ fn lyrn_launches_the_way_the_cli_form_does() {
     let template = read("src/templates/cli/npm/run.js.tmpl").replace("{{ name }}", "lyrn");
     assert!(read("npm/run.js") == template, "npm/run.js differs from the launcher the cli form writes");
 }
+
+/// The gallery shows every form, in the order `lyrn forms` lists them, each
+/// with the number of files `lyrn new` writes for it - the number the trees
+/// in tests/trees hold, so re-blessing a tree without the gallery fails here
+/// - and every picture it shows is in the repository.
+#[test]
+fn the_gallery_shows_every_form_with_the_files_it_writes() {
+    let gallery = read("docs/src/content/docs/gallery.mdx");
+    let sections: Vec<&str> = gallery.split("\n## ").skip(1).collect();
+    let named: Vec<&str> = sections.iter().map(|s| s.lines().next().unwrap_or_default().trim()).collect();
+    assert_eq!(named, common::FORMS, "the gallery's sections are not the forms, in their order");
+    for (form, section) in common::FORMS.iter().zip(&sections) {
+        let tree = read(format!("tests/trees/{form}.txt"));
+        let first = tree.lines().next().unwrap_or_default();
+        let (verb, rest) = first
+            .strip_prefix("Would create ")
+            .map(|rest| ("Created", rest))
+            .or_else(|| first.strip_prefix("Would add ").map(|rest| ("Added", rest)))
+            .unwrap_or_else(|| panic!("tests/trees/{form}.txt starts with `{first}`"));
+        let count = rest.split(" files").next().unwrap_or_default();
+        let said = format!("{verb} {count} files in");
+        assert!(section.contains(&said), "the gallery's {form} does not say `{said}`, as `lyrn new` does");
+    }
+    let docs = repo_root().join("docs/src/content/docs");
+    for picture in gallery.split("](").skip(1).filter_map(|rest| rest.split(')').next()) {
+        if picture.starts_with("http") || picture.starts_with('/') {
+            continue;
+        }
+        assert!(docs.join(picture).is_file(), "the gallery shows {picture}, which is not there");
+    }
+}

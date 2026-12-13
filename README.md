@@ -196,6 +196,10 @@ umbrella mark on until the project has one of its own.
 | `tauri-plugin` | Tauri 2 plugin: a Rust crate and the npm package that calls it |
 | `docs` | Documentation site added to an existing repository: Starlight, llms.txt |
 
+What each one looks like, and the gate it ships with:
+[Gallery](https://lyrn.lacodda.com/gallery/). The spa form, whole, as every
+release writes it: [lacodda/lyrn-demo](https://github.com/lacodda/lyrn-demo).
+
 A form can carry optional pieces. The line's four CLIs agree on clap, anyhow
 and dialoguer and disagree about everything else, so the rest is asked for:
 
