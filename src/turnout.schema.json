@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lacodda.github.io/turnout/turnout.schema.json",
+  "title": "turnout.json",
+  "description": "What a project says about itself to turnout: its commands, its build, the variable it reads its backend's address from, and its stand. https://lacodda.github.io/turnout/reference/turnout-json/",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name"],
+  "properties": {
+    "$schema": {
+      "description": "The schema an editor checks this file against; turnout reads past it.",
+      "type": "string"
+    },
+    "name": {
+      "description": "The app's name in turnout's catalog, and its address: {name}.localhost.",
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+    },
+    "commands": {
+      "description": "turnout's roles - dev, build, test, lint - and any other command, by name: `turnout dev`, `turnout run NAME`. A command named build-TYPE is a build of that type: `turnout build --type TYPE`.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[^\\s=]+$" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "dist": {
+      "description": "What a build leaves and a deploy uploads, relative to the project.",
+      "type": "string",
+      "minLength": 1
+    },
+    "dists": {
+      "description": "What a build type leaves when it is not dist, by type: the type of the command build-next is next. A type named nowhere here leaves dist.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[^\\s=]+$" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "env_var": {
+      "description": "The variable the app reads its backend's address from. Naming one gives the app a gateway port; leave it out for an app that talks to its stand directly.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "env_file": {
+      "description": "The dotenv file in the project directory turnout keeps the address in; needs env_var. Default: .env.development.local.",
+      "type": "string",
+      "pattern": "^[^/\\\\]+$"
+    },
+    "dev_port": {
+      "description": "The port the dev server is pinned to. Leave it out to have turnout assign one on the first `turnout dev`.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "stand": {
+      "description": "The stand the project runs on, on whichever server a turnout target puts it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["port", "restart"],
+      "properties": {
+        "port": {
+          "description": "The port the stand answers on, at its server's host. Every command turnout runs on the stand gets it as STAND_PORT.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "restart": {
+          "description": "What puts an upload to work, run in the directory it landed in.",
+          "type": "string",
+          "minLength": 1
+        },
+        "health": {
+          "description": "The path under the stand's address that answers below 400 when it works, asked after every deploy.",
+          "type": "string",
+          "pattern": "^/"
+        },
+        "image": {
+          "description": "What builds the stand's image without replacing what runs (lyrn stand image).",
+          "type": "string",
+          "minLength": 1
+        },
+        "seed": {
+          "description": "What fills the stand with made-up data for a demonstration (lyrn stand seed).",
+          "type": "string",
+          "minLength": 1
+        },
+        "secrets": {
+          "description": "Files of the stand's own, by path in the deploy directory, and the variables each holds: made on the stand, never uploaded (lyrn stand up).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -4,9 +4,12 @@
 //! how its health is asked, what builds its image and what fills it for a
 //! demonstration - is the project's own, and lives in its `turnout.json`.
 //! Which server it is on, who logs in and where the files land are the
-//! machine's, in turnout's catalog. `up` brings the catalog in line with the
-//! file and deploys; turnout does the rest - the build, the upload, the
-//! restart, the check, and the rollback of a deploy that fails it.
+//! machine's, in turnout's catalog. turnout reads the file itself, so `up`
+//! gives the catalog only the route - the app by its path, a directory on
+//! the server, a target joining them - and clears what older lyrns copied
+//! out of the file, so the file is the one that speaks. turnout does the
+//! rest - the build, the upload, the restart, the check, and the rollback of
+//! a deploy that fails it.
 //!
 //! The stand builds its own image from the source it is sent, so a Pi builds
 //! for arm64 on the Pi and nothing is cross-compiled. `image` proves that
@@ -69,6 +72,7 @@ fn described(root: &Path) -> Result<(Described, Stand), Box<dyn Error>> {
 fn told(trouble: Trouble) -> Box<dyn Error> {
     match trouble {
         Trouble::Missing => Recipe::boxed("turnout is not installed here, and a stand goes up through it", crate::fail::install("turnout")),
+        old @ Trouble::Old(_) => Recipe::boxed(old.to_string(), "`turnout self-update`"),
         Trouble::Refused(said) => said.into(),
     }
 }
@@ -77,9 +81,9 @@ fn up(root: &Path, server: Option<&str>, dir: Option<&str>) -> Result<(), Box<dy
     let (described, stand) = described(root)?;
     let name = &described.name;
     match turnout::register(root, &described).map_err(told)? {
-        Registered::Added => say("app", &format!("{name} is in turnout's catalog now")),
-        Registered::Kept { changed } if changed.is_empty() => say("app", &format!("{name}, as {} says", turnout::FILE)),
-        Registered::Kept { changed } => say("app", &format!("{name}: {} brought in line", changed.join(", "))),
+        Registered::Added => say("app", &format!("{name} is in turnout's catalog now, read from {}", turnout::FILE)),
+        Registered::Adopted => say("app", &format!("{name} is read from {} now, not from the catalog", turnout::FILE)),
+        Registered::Kept => say("app", &format!("{name}, as {} says", turnout::FILE)),
     }
     let target = route(&described, &stand, server, dir)?;
     bind(name, &target)?;
@@ -140,8 +144,8 @@ fn pick(targets: &[Target], server: Option<&str>, name: &str) -> Result<Option<T
 }
 
 /// The target the stand is deployed through: the one turnout has, or one
-/// made now on `server`, with its path, its address and its check brought in
-/// line with turnout.json.
+/// made now on `server`, with whatever older lyrns copied onto its path and
+/// itself out of turnout.json cleared.
 fn route(described: &Described, stand: &Stand, server: Option<&str>, dir: Option<&str>) -> Result<Target, Box<dyn Error>> {
     let name = &described.name;
     let targets = turnout::targets().map_err(told)?;
@@ -162,7 +166,7 @@ fn route(described: &Described, stand: &Stand, server: Option<&str>, dir: Option
                 };
                 return Err(Recipe::boxed(format!("turnout has no stand for {name} yet - {known}"), then));
             };
-            (make_target(described, stand, server, dir, &servers)?, true)
+            (make_target(described, server, dir, &servers)?, true)
         }
     };
     if !made && dir.is_some_and(|d| d != target.dir) {
@@ -175,9 +179,8 @@ fn route(described: &Described, stand: &Stand, server: Option<&str>, dir: Option
     if let Some(shell) = on.and_then(|s| s.shell.as_deref()).filter(|shell| *shell != "posix") {
         return Err(format!("{} runs a {shell} shell, and a stand's commands are POSIX shell", target.server).into());
     }
-    let host = on.and_then(turnout::Server::host);
-    in_line(&target, stand, host.as_deref())?;
-    // Read again: the address and the check are the ones just written.
+    let spoken = file_speaks(&target, stand, on)?;
+    // Read again: the address and the check are the file's now.
     let target = turnout::targets()
         .map_err(told)?
         .into_iter()
@@ -188,13 +191,18 @@ fn route(described: &Described, stand: &Stand, server: Option<&str>, dir: Option
     } else {
         say("target", &format!("{}: {} on {}, in {}", target.name, name, target.server, target.dir));
     }
+    for line in spoken {
+        say("file", &line);
+    }
     Ok(target)
 }
 
-/// A target for the app on `server`, through a path of its own.
-fn make_target(described: &Described, stand: &Stand, server: &str, dir: Option<&str>, servers: &[turnout::Server]) -> Result<Target, Box<dyn Error>> {
+/// A target for the app on `server`, through a path of its own. Neither
+/// says a restart, an address or a check: turnout takes them from
+/// turnout.json at every deploy.
+fn make_target(described: &Described, server: &str, dir: Option<&str>, servers: &[turnout::Server]) -> Result<Target, Box<dyn Error>> {
     let name = &described.name;
-    let Some(found) = servers.iter().find(|s| s.name == server) else {
+    if !servers.iter().any(|s| s.name == server) {
         let known: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
         return Err(Recipe::boxed(
             format!(
@@ -203,16 +211,12 @@ fn make_target(described: &Described, stand: &Stand, server: &str, dir: Option<&
             ),
             format!("add it with `turnout server add {server}`"),
         ));
-    };
-    let host = found
-        .host()
-        .ok_or_else(|| format!("turnout knows no host for `{server}`: neither its URL nor its SSH host says one"))?;
+    }
     let dir = dir.map(str::to_string).unwrap_or_else(|| format!("/srv/{name}"));
     if !dir.starts_with('/') || dir.contains('\'') {
         return Err(format!("`{dir}` is not a directory a stand can live in: it has to be absolute, and without a quote").into());
     }
     let place = format!("{name}-stand");
-    let restart = Described::on_stand(stand, &stand.restart);
     let places = turnout::places().map_err(told)?;
     match places.iter().find(|p| p.name == place) {
         Some(existing) if existing.dir != dir => {
@@ -223,28 +227,11 @@ fn make_target(described: &Described, stand: &Stand, server: &str, dir: Option<&
         }
         Some(_) => {}
         None => {
-            turnout::ask(&["path", "add", &place, "--dir", &dir, "--restart", &restart]).map_err(told)?;
+            turnout::ask(&["path", "add", &place, "--dir", &dir]).map_err(told)?;
         }
     }
-    let url = format!("http://{host}:{}", stand.port);
     let target_name = format!("{name}-{server}");
-    let mut args: Vec<&str> = vec![
-        "target",
-        "add",
-        target_name.as_str(),
-        "--app",
-        name.as_str(),
-        "--server",
-        server,
-        "--path",
-        place.as_str(),
-        "--url",
-        url.as_str(),
-    ];
-    if let Some(health) = &stand.health {
-        args.extend(["--health", health.as_str()]);
-    }
-    turnout::ask(&args).map_err(told)?;
+    turnout::ask(&["target", "add", &target_name, "--app", name, "--server", server, "--path", &place]).map_err(told)?;
     // turnout gives a taken name a suffix rather than overwriting; the
     // target is the app's on that server and path, whatever it was called.
     turnout::targets()
@@ -254,44 +241,46 @@ fn make_target(described: &Described, stand: &Stand, server: &str, dir: Option<&
         .ok_or_else(|| format!("turnout made no target for {name} on {server}").into())
 }
 
-/// The path's restart, the target's address and its check, as turnout.json
-/// says them. An address or a check somebody chose by hand - a proxy's host
-/// name, a command - is theirs, and stays.
-fn in_line(target: &Target, stand: &Stand, host: Option<&str>) -> Result<(), Box<dyn Error>> {
-    let restart = Described::on_stand(stand, &stand.restart);
+/// Clear the restart, the address and the check lyrn 2.21 to 2.26 copied
+/// out of turnout.json onto the path and the target, so turnout takes them
+/// from the file and a change there is the stand's at the next deploy. What
+/// somebody chose by hand - a restart of their own, a proxy's host name, a
+/// check by command or with a wait of its own - wins over the file, and
+/// stays; the lines say which is which.
+fn file_speaks(target: &Target, stand: &Stand, server: Option<&turnout::Server>) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut said = Vec::new();
     let places = turnout::places().map_err(told)?;
     if let Some(place) = places.iter().find(|p| p.name == target.path)
-        && place.restart.as_deref() != Some(restart.as_str())
+        && let Some(restart) = place.restart.as_deref()
     {
-        turnout::ask(&["path", "edit", &place.name, "--restart", &restart]).map_err(told)?;
-        say("restart", &format!("{} runs `{restart}` now", place.name));
-    }
-
-    let ours = |url: &str| match (turnout::authority(url), host) {
-        (Some((at, Some(_))), Some(host)) => at == host,
-        _ => false,
-    };
-    let wanted = host.map(|h| format!("http://{h}:{}", stand.port));
-    let stale = match target.url.as_deref() {
-        None => true,
-        Some(url) => ours(url) && turnout::authority(url).and_then(|(_, port)| port) != Some(stand.port),
-    };
-    if let (true, Some(wanted)) = (stale, &wanted)
-        && target.url.as_deref() != Some(wanted.as_str())
-    {
-        turnout::ask(&["target", "edit", &target.name, "--url", wanted]).map_err(told)?;
-        say("address", &format!("{} answers at {wanted}", target.name));
-    }
-
-    if let Some(health) = &stand.health {
-        let by_hand = target.health.as_ref().is_some_and(|h| h.command.is_some());
-        let asked = target.health.as_ref().and_then(|h| h.url.as_deref());
-        if !by_hand && asked != Some(health.as_str()) {
-            turnout::ask(&["target", "edit", &target.name, "--health", health]).map_err(told)?;
-            say("health", &format!("{} is asked {health} after every deploy", target.name));
+        if turnout::lyrn_wrote_restart(restart, stand) {
+            turnout::ask(&["path", "edit", &place.name, "--restart", ""]).map_err(told)?;
+            said.push(format!("{} runs the restart turnout.json says, no copy of its own", place.name));
+        } else {
+            said.push(format!("{} runs a restart of its own, `{restart}`, rather than the file's", place.name));
         }
     }
-    Ok(())
+
+    if let Some(url) = target.url.as_deref() {
+        if server.is_some_and(|server| turnout::lyrn_wrote_address(url, server)) {
+            turnout::ask(&["target", "edit", &target.name, "--url", ""]).map_err(told)?;
+            said.push(format!("{} answers where turnout.json says, on port {}", target.name, stand.port));
+        } else {
+            said.push(format!("{} answers at an address of its own, {url}", target.name));
+        }
+    }
+
+    if turnout::lyrn_wrote_check(target, stand) {
+        turnout::ask(&["target", "edit", &target.name, "--health", ""]).map_err(told)?;
+        let path = stand.health.as_deref().unwrap_or_default();
+        said.push(format!("{} is asked {path} as turnout.json says, no copy of its own", target.name));
+    } else if target.stand.as_ref().is_some_and(|file| !file.health)
+        && let Some(check) = &target.health
+    {
+        let what = check.command.as_deref().or(check.url.as_deref()).unwrap_or_default();
+        said.push(format!("{} keeps a check of its own, `{what}`, rather than the file's", target.name));
+    }
+    Ok(said)
 }
 
 /// The stand's own files - a database password - made on the stand the first
@@ -362,9 +351,9 @@ fn seed(root: &Path, server: Option<&str>) -> Result<(), Box<dyn Error>> {
         )
     })?;
     let target = standing(&described.name, server)?;
-    let command = Described::on_stand(&stand, &seed);
-    say("seed", &format!("{command}, on {}", target.server));
-    let status = turnout::run(&["exec", &target.name, "--", &command]).map_err(told)?;
+    // turnout hands the command the stand's port as STAND_PORT itself.
+    say("seed", &format!("{seed}, on {}", target.server));
+    let status = turnout::run(&["exec", &target.name, "--", &seed]).map_err(told)?;
     if !status.success() {
         return Err(format!("the seed did not run on {}: what it printed above says why", target.server).into());
     }
@@ -557,6 +546,7 @@ mod tests {
             url: None,
             address: None,
             health: None,
+            stand: None,
         }
     }
 

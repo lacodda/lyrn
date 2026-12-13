@@ -594,9 +594,14 @@ fn register_with_turnout(plan: &Plan, root: &Path) {
     let port = described.stand.as_ref().map(|s| format!(", its stand on port {}", s.port)).unwrap_or_default();
     match crate::turnout::register(root, &described) {
         Ok(crate::turnout::Registered::Added) => step!("Registered with turnout as {}{port}.", described.name),
-        Ok(crate::turnout::Registered::Kept { .. }) => step!("turnout knows {} here already{port}.", described.name),
+        Ok(crate::turnout::Registered::Adopted | crate::turnout::Registered::Kept) => {
+            step!("turnout knows {} here already{port}.", described.name)
+        }
         Err(crate::turnout::Trouble::Missing) => {
             step!("turnout is not installed here: `lyrn stand up` registers {} once it is.", described.name)
+        }
+        Err(old @ crate::turnout::Trouble::Old(_)) => {
+            step!("Not registered with turnout: {old}. `turnout self-update`, then `lyrn stand up` registers it.")
         }
         Err(crate::turnout::Trouble::Refused(said)) => step!("Not registered with turnout: {said}"),
     }

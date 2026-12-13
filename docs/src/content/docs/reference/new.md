@@ -214,9 +214,12 @@ is one command away.
 ## turnout
 
 A project that describes itself to [turnout](https://lacodda.github.io/turnout/) -
-the service form writes a `turnout.json` - is put into turnout's catalog once
-the hooks have run: its commands, what a deploy uploads, and no gateway port,
-since it talks to its own stand. The stand is then one
+the service form writes a `turnout.json`, naming
+[turnout's schema](https://lacodda.github.io/turnout/turnout.schema.json) as its
+`$schema` so an editor checks it - is put into turnout's catalog once the hooks
+have run, by `turnout app add --path` alone: turnout reads the commands, what a
+deploy uploads and the stand from the file itself, every time, and gives no
+gateway port, since the service talks to its own stand. The stand is then one
 [`lyrn stand up --server NAME`](/reference/stand/#up) away.
 
 ```console
@@ -224,9 +227,10 @@ Registered with turnout as demo-svc, its stand on port 8100.
 ```
 
 The port is the first of `8100-8199` no stand the machine knows holds - see
-[the port](/reference/stand/#the-port). turnout missing, or not set up, is said
-and is not fatal: `lyrn stand up` registers the project once it is. An app of
-the same name elsewhere is left alone, and named. `--no-hooks` skips this too.
+[the port](/reference/stand/#the-port). turnout missing, older than 1.5.0 (the
+first that reads the file), or not set up, is said and is not fatal: `lyrn stand
+up` registers the project once it is. An app of the same name elsewhere is left
+alone, and named. `--no-hooks` skips this too.
 
 ## rigger
 

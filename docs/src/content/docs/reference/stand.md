@@ -12,8 +12,9 @@ $ lyrn stand image [--server <server> | --ci] [path]
 A stand is where a service runs for real: its own machine, its own database,
 its own address. [turnout](https://lacodda.github.io/turnout/) puts it there -
 it builds, uploads, restarts, asks the stand's health and rolls a deploy that
-fails the check back. `lyrn stand` tells turnout what the stand is, from the
-project's `turnout.json`, and then lets it work.
+fails the check back. turnout reads what the stand is from the project's
+`turnout.json` itself (turnout 1.5.0 and later); `lyrn stand` gives it the
+route to the server, and then lets it work.
 
 ## What the stand is: turnout.json
 
@@ -22,6 +23,7 @@ registers it with turnout:
 
 ```json
 {
+  "$schema": "https://lacodda.github.io/turnout/turnout.schema.json",
   "name": "demo-svc",
   "commands": {
     "build": "sh tools/stand/stage.sh target/stand",
@@ -45,6 +47,7 @@ registers it with turnout:
 
 | Key | What it says |
 | --- | --- |
+| `$schema` | turnout's schema, which an editor checks the file against |
 | `name` | The app's name in turnout's catalog |
 | `commands` | turnout's roles and any other command; `build` is what a deploy runs before it uploads |
 | `dist` | What a deploy uploads, relative to the project |
@@ -56,9 +59,15 @@ registers it with turnout:
 | `stand.secrets` | Files of the stand's own and the variables each holds - made there, never uploaded |
 
 What is the project's lives here, in the repository, the same for everyone who
-clones it. What is the machine's - which server, who logs in, where the files
-land - lives in turnout's catalog and nowhere else. A key the file does not
-have is refused rather than ignored: a misspelt `helth` is a stand nobody asks.
+clones it, and turnout reads it again every time it reads its catalog: a
+changed command, port or restart needs no step of its own. What is the
+machine's - which server, who logs in, where the files land - lives in
+turnout's catalog and nowhere else. Every key is described in
+[turnout's reference](https://lacodda.github.io/turnout/reference/turnout-json/);
+turnout refuses a key its schema does not have, since a misspelt `helth` is a
+stand nobody asks, and [`lyrn doctor`](/reference/doctor/#turnout) names one in
+the commit that wrote it. lyrn reads `name` and `stand`, and leaves the rest to
+turnout.
 
 ### The port
 
@@ -82,17 +91,23 @@ $ lyrn stand up --server home
 demo-svc is up on home: http://home.example:8100
 ```
 
-1. **The app.** Added to turnout's catalog as turnout.json describes it, or the
-   entry already there brought in line with the file. It has no gateway port: a
-   service talks to its own stand, and a port would have turnout write a dotenv
-   file into a repository with no use for one.
+1. **The app.** `turnout app add --path` with nothing else: turnout reads the
+   app from turnout.json, and an entry made before the file - by hand, or by
+   lyrn 2.21 to 2.26 with flags - is read from the file from then on. It has
+   no gateway port: a service names no `env_var`, since it talks to its own
+   stand, and a port would have turnout write a dotenv file into a repository
+   with no use for one.
 2. **The target.** The first time, `--server` names the server - one turnout
    already knows - and a target is made on it through a path of its own,
    `<name>-stand`, in `--dir` (default `/srv/<name>`). After that the target is
-   found; `--server` picks one when there are several. Its path runs
-   `stand.restart` with the port, it answers at the server's host on
-   `stand.port`, and it is asked `stand.health` after every deploy. An address
-   or a check set by hand - a proxy's host name, a command - is left as it is.
+   found; `--server` picks one when there are several. Neither says a restart,
+   an address or a check: turnout runs `stand.restart` with the port as
+   `STAND_PORT`, reaches the stand at the server's host on `stand.port`, and
+   asks `stand.health` after every deploy, all read from the file.
+   What lyrn 2.21 to 2.26 copied onto the path and the target out of the file
+   is cleared, so the file speaks; a restart, an address or a check set by
+   hand - a proxy's host name, a command, a wait of its own - wins over the
+   file, is left as it is, and is named in a `file` line.
 3. **The binding.** An app bound to no server is bound to the stand's, which is
    where a release's `[post.deploy]` deploys it: `furca release` runs `turnout
    deploy` with no target.
@@ -106,18 +121,23 @@ demo-svc is up on home: http://home.example:8100
    image **on the stand's machine**. A Raspberry Pi builds for arm64 itself;
    nothing is cross-compiled. A deploy that fails its check is rolled back.
 
-Run it again after any change: everything already so is said so, and only
-what turnout.json says otherwise is changed.
+Run it again any time: everything already so is said so. A change to
+turnout.json needs no `up` to reach turnout - the next deploy reads it.
+
+lyrn needs turnout 1.5.0 or newer, the first that reads turnout.json itself;
+an older one is refused with `turnout self-update` as the way on, rather than
+left to read lyrn's silence as no restart and no check.
 
 ## seed
 
 ```console
 $ lyrn stand seed
-✓ seed      STAND_PORT=8100 DEMO_SVC_DEMO=true docker compose -f deploy/compose.yml up -d --force-recreate --no-deps server, on home
+✓ seed      DEMO_SVC_DEMO=true docker compose -f deploy/compose.yml up -d --force-recreate --no-deps server, on home
 ✓ health    http://home.example:8100/api/health answers, and says it is a demonstration
 ```
 
-Runs `stand.seed` on the stand, then asks its health until it answers. The
+Runs `stand.seed` on the stand, which turnout hands the port as `STAND_PORT`,
+then asks its health until it answers. The
 service form's seed starts the server once with its demo flag on: an empty
 database is filled with fixed rows and marked as a demonstration, and one
 holding real data refuses to start with the flag, so a seed can never mix

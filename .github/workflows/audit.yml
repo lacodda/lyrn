@@ -51,3 +51,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Advisories
         run: pnpm audit
+
+  # turnout's schema of turnout.json, which lyrn keeps one copy of
+  # (docs/adr/0016-turnout-reads-turnout-json-itself.md): `lyrn doctor` holds a
+  # project's file to it. A key turnout adds is read by turnout at once, and
+  # this job asks for the copy to be taken again the week it is published.
+  turnout-schema:
+    name: turnout's schema
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The copy is the published schema
+        run: |
+          curl -fsSL --retry 3 https://lacodda.github.io/turnout/turnout.schema.json -o published.json
+          if ! diff -u src/turnout.schema.json published.json; then
+            echo "::error file=src/turnout.schema.json::turnout published another schema of turnout.json - take it again: curl -fsSL https://lacodda.github.io/turnout/turnout.schema.json -o src/turnout.schema.json, and hold lyrn's doctor and Described to it"
+            exit 1
+          fi

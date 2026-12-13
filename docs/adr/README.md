@@ -20,3 +20,4 @@ earlier one says so; the earlier one is marked superseded rather than deleted.
 | [0013](0013-a-dowel-block-is-not-an-add-on.md) | A dowel block is not an add-on | Accepted |
 | [0014](0014-one-check-for-a-release-tag.md) | One check for a release tag | Accepted |
 | [0015](0015-what-lyrn-sends-over-the-network-and-the-token-it-uses.md) | What lyrn sends over the network, and the token it uses | Accepted |
+| [0016](0016-turnout-reads-turnout-json-itself.md) | turnout reads turnout.json itself | Accepted |
