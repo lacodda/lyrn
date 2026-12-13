@@ -1,0 +1,77 @@
+name: Demo
+
+# lacodda/lyrn-demo is what `lyrn new` writes - the spa form, as anybody gets
+# it, its dependencies installed - written again after every release of lyrn,
+# so it never shows the work of an older one. The release's own lyrn, from
+# npm, writes it into an empty directory; those files replace the demo's, and
+# what changed is one commit there, on which the demo's own CI then runs.
+#
+# The push goes with a deploy key of the demo's: GITHUB_TOKEN reaches this
+# repository alone, and a token cannot push the workflows the demo carries
+# without a scope no GITHUB_TOKEN has.
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release whose lyrn writes the demo (vX.Y.Z)
+        required: true
+
+permissions: {}
+
+jobs:
+  demo:
+    name: Write lyrn-demo again
+    # After a publish that went out: a publish runs for a tag, which
+    # workflow_run gives as the branch it ran on.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.workflow_run.head_branch }}
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - name: Install the release's lyrn
+        run: |
+          npm install --global "lyrn@${TAG#v}"
+          lyrn --version
+      - uses: actions/checkout@v7
+        with:
+          repository: lacodda/lyrn-demo
+          ssh-key: ${{ secrets.DEMO_DEPLOY_KEY }}
+          path: demo
+      - name: Write it again, and commit what changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # lyrn new makes the first commit with the identity git has, and
+          # .mailmap names it: the demo is the release author's.
+          git config --global user.name "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .commit.author.name)"
+          git config --global user.email "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .commit.author.email)"
+          # The demo's description is its own manifest's, kept from one
+          # release to the next.
+          description=$(node -p "require('./demo/package.json').description")
+          lyrn new lyrn-demo --form spa --yes --repo lacodda/lyrn-demo --description "$description" --path "$RUNNER_TEMP/lyrn-demo"
+          cd demo
+          git rm -rq --ignore-unmatch -- .
+          tar -C "$RUNNER_TEMP/lyrn-demo" --exclude=./.git --exclude=./node_modules -cf - . | tar -xf -
+          git add --all
+          if git diff --cached --quiet; then
+            echo "lyrn ${TAG#v} writes what lyrn-demo already holds: nothing to commit."
+            exit 0
+          fi
+          git diff --cached --stat
+          git commit --quiet -m "feat: what lyrn ${TAG#v} writes"
+          git push --quiet origin HEAD:main
+          echo "lyrn-demo now holds what lyrn ${TAG#v} writes: https://github.com/lacodda/lyrn-demo/commit/$(git rev-parse HEAD)"
