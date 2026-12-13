@@ -289,6 +289,58 @@ fn the_installers_ask_for_what_the_release_page_carries() {
     assert!(report.contains("asks for x86_64-unknown-linux-musl"), "{report}");
 }
 
+/// A program released for Windows alone is asked for no install.sh: nitid
+/// kept one that only says so, because `[post.install]` wanted the file, and
+/// `installers` then warned that it named no target. Neither the script nor
+/// its absence is anything to look at.
+#[test]
+fn a_program_for_windows_alone_needs_no_install_sh() {
+    let (_dir, root) = generate("cli", &[]);
+    let release = fs::read_to_string(root.join("release.toml")).unwrap();
+    let windows_only: String = release
+        .lines()
+        .filter(|l| !l.contains("-unknown-linux-gnu.tar.gz") && !l.contains("-apple-darwin.tar.gz"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_ne!(windows_only, release, "the page lists archives for other systems to take out");
+    fs::write(root.join("release.toml"), windows_only).unwrap();
+    fs::write(
+        root.join("tools/install.sh"),
+        "#!/bin/sh\n# owner/demo-tool runs on Windows only: install it with tools/install.ps1.\necho 'Windows only' >&2\nexit 1\n",
+    )
+    .unwrap();
+    commit(&root);
+    // A stand-in for the program spares `commands` a build, as above.
+    let program = root.join("target/debug").join(format!("demo-tool{}", std::env::consts::EXE_SUFFIX));
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_lyrn"), &program).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&program)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now())
+        .unwrap();
+    let run = |root: &Path| {
+        let out = common::lyrn().arg("check").arg(root).env_remove("CARGO_TARGET_DIR").output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let report = run(&root);
+    assert!(report.lines().any(|l| l.starts_with("✓ installers ")), "{report}");
+    assert!(!report.contains("names no target"), "{report}");
+    assert!(report.lines().any(|l| l.starts_with("✓ release ")), "{report}");
+
+    fs::remove_file(root.join("tools/install.sh")).unwrap();
+    let out = Command::new("git")
+        .args(["rm", "--quiet", "--cached", "tools/install.sh"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report = run(&root);
+    assert!(report.lines().any(|l| l.starts_with("✓ installers ")), "{report}");
+    assert!(report.lines().any(|l| l.starts_with("✓ release ")), "without install.sh too:\n{report}");
+}
+
 /// lyrn's own installers are the ones the cli form writes, rendered for lyrn:
 /// the comments are lyrn's to word, and every line that runs is the form's.
 /// So the form's own test that runs its installers against a release served
