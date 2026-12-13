@@ -419,6 +419,7 @@ fn explain_says_why_and_where_to_read_more() {
         "readme",
         "mark",
         "assets",
+        "turnout",
         "language",
         "private",
         "case",
@@ -606,6 +607,7 @@ fn many_repositories_are_a_table_and_json_is_one_document() {
             "changelog",
             "mark",
             "assets",
+            "turnout",
             "language",
             "private",
             "case",
@@ -643,7 +645,7 @@ fn many_repositories_are_a_table_and_json_is_one_document() {
     assert_eq!(repositories[0]["result"], "pass");
     assert_eq!(repositories[1]["result"], "fail");
     let rules = repositories[1]["rules"].as_array().unwrap();
-    assert_eq!(rules.len(), 16);
+    assert_eq!(rules.len(), 17);
     let assets = rules.iter().find(|r| r["rule"] == "assets").unwrap();
     assert_eq!(assets["result"], "fail");
     let favicon = assets["findings"]

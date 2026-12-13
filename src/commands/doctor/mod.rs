@@ -34,6 +34,7 @@ mod report;
 pub mod stack;
 mod standard;
 pub mod summary;
+mod turnout;
 
 use std::cell::OnceCell;
 use std::error::Error;
@@ -57,6 +58,7 @@ pub enum Rule {
     Changelog,
     Mark,
     Assets,
+    Turnout,
     Language,
     Private,
     Case,
@@ -79,6 +81,7 @@ impl Rule {
         Rule::Changelog,
         Rule::Mark,
         Rule::Assets,
+        Rule::Turnout,
         Rule::Language,
         Rule::Private,
         Rule::Case,
@@ -99,6 +102,7 @@ impl Rule {
             Rule::Changelog => "changelog",
             Rule::Mark => "mark",
             Rule::Assets => "assets",
+            Rule::Turnout => "turnout",
             Rule::Language => "language",
             Rule::Private => "private",
             Rule::Case => "case",
@@ -121,6 +125,7 @@ impl Rule {
             Rule::Changelog => "Every release in the changelog starts after a blank line",
             Rule::Mark => "The project wears a mark of its own, not the line's placeholder",
             Rule::Assets => "Each level of the mark sits where its size calls for it, and an .ico lists its largest image first",
+            Rule::Turnout => "turnout.json says only what turnout's schema has, and names that schema",
             Rule::Language => "What ships is written in English; another language lives where its translations go",
             Rule::Private => "Nothing from this computer - its user's home, its other projects, its name - in the repository",
             Rule::Case => "No two tracked paths are one name but for case, which Windows and macOS cannot tell apart",
@@ -143,6 +148,7 @@ impl Rule {
             Rule::Changelog => include_str!("lessons/changelog.txt"),
             Rule::Mark => include_str!("lessons/mark.txt"),
             Rule::Assets => include_str!("lessons/assets.txt"),
+            Rule::Turnout => include_str!("lessons/turnout.txt"),
             Rule::Language => include_str!("lessons/language.txt"),
             Rule::Private => include_str!("lessons/private.txt"),
             Rule::Case => include_str!("lessons/case.txt"),
@@ -164,6 +170,7 @@ impl Rule {
             Rule::Changelog => changelog::check(repo),
             Rule::Mark => standard::check_mark(repo),
             Rule::Assets => assets::check(repo),
+            Rule::Turnout => turnout::check(repo),
             Rule::Language => language::check(repo),
             Rule::Private => private::check(repo),
             Rule::Case => case::check(repo),

@@ -1,0 +1,18 @@
+A project says what it is to turnout in its turnout.json: its commands, what a
+build leaves, its stand. turnout reads that file itself, every time it reads
+its catalog, and refuses a key its schema does not have - a misspelt `helth`
+would be a stand nobody asks after a deploy. But it says so only on the
+machine that deploys, when the catalog is next read, which may be weeks after
+the commit that misspelt it.
+
+The rule reads the file against turnout's schema, the one turnout publishes
+at https://lacodda.github.io/turnout/turnout.schema.json, and fails a key the
+schema does not have, at the top of the file or in its stand. A key the schema
+has is never a finding, whether lyrn reads it or not: lyrn reads the app's
+name and its stand, and leaves the commands, the build's directories, the
+gateway's variable and the dev port to turnout. The passing line names the
+keys it leaves.
+
+The file also names that schema as its `$schema`, which `lyrn new` writes and
+`--fix` adds: an editor then checks every key as it is typed, long before
+turnout reads it.

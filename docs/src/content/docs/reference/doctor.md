@@ -27,6 +27,7 @@ lyrn doctor: ~/word-count, a `cli` project on standard 2026.11
 ✓ changelog  4 releases apart from what is above
 ✓ mark       a mark of its own
 ✓ assets     three levels in assets/, 4 copies and icons in place
+- turnout    no turnout.json
 ✓ language   64 text files in English, translations in their places
 ✗ private
     ✗ the home of `ada`, this computer's account, in docs/export-assets.mjs:8
@@ -57,7 +58,7 @@ lyrn doctor: ~/word-count, a `cli` project on standard 2026.11
 ✓ identity   commits as `Ada Lovelace <ada@example.com>`, the global identity; the global excludes file keeps assistant files out
 ✓ line       the registry and the repository agree on its colour and documentation
 
-5 failed, 1 to look at, 9 passed; `lyrn doctor --fix` puts 2 findings right
+5 failed, 1 to look at, 9 passed, 1 not applicable; `lyrn doctor --fix` puts 2 findings right
 stack: edition 2024 · msrv 1.99 · node 22 · pnpm 10.33.0 (the standard is on 10.34.9) · actions 1 behind · updated 9 days ago, due
 ```
 
@@ -171,6 +172,21 @@ an `.ico`, and draws a wrong `.ico` or touch icon again from the masters with
 the code of [`lyrn assets`](/reference/assets/). An exporter of the
 repository's own, `export-assets.mjs`, warns: it is a second drawing of the
 rule, and the line's own got it wrong in nine products of fifteen.
+
+### turnout
+
+A project's `turnout.json` says only what
+[turnout's schema](https://lacodda.github.io/turnout/turnout.schema.json) has.
+turnout reads the file itself and refuses a key the schema does not have, but
+only on the machine that deploys, when it next reads its catalog; the rule
+fails such a key - `helth` at the top or `stand.helth` - in the commit that
+wrote it. A key the schema has is never a finding, whether lyrn reads it or
+not: lyrn reads the app's name and its stand, and the passing line names the
+keys it leaves to turnout - the commands, the build's directories, the
+gateway's variable, the dev port. The file names the schema as its `$schema`,
+as [`lyrn new`](/reference/new/) writes it, so an editor checks each key as it
+is typed; `--fix` adds it at the top. A repository without `turnout.json` is
+not applicable.
 
 ### language
 
@@ -342,9 +358,9 @@ on one of them says what is off and how to put it right.
 $ lyrn doctor ../word-count ../tally
 lyrn doctor: 2 repositories
 
-            standard readme changelog mark assets language private case actions msrv node audit ai-traces authors identity line
-word-count  ✓        ✓      ✓         ✓    ✓      ✓        ✗       ✓    ✗       ✗    !    ✗     ✓         ✗       ✓        ✓
-tally       ✓        ✓      ✓         ✓    ✓      ✓        ✓       ✓    ✓       ✓    ✓    ✓     ✓         ✓       ✓        -
+            standard readme changelog mark assets turnout language private case actions msrv node audit ai-traces authors identity line
+word-count  ✓        ✓      ✓         ✓    ✓      -       ✓        ✗       ✓    ✗       ✗    !    ✗     ✓         ✗       ✓        ✓
+tally       ✓        ✓      ✓         ✓    ✓      ✓       ✓        ✓       ✓    ✓       ✓    ✓    ✓     ✓         ✓       ✓        -
 
 1 fails, 1 passes; `lyrn doctor --fix` puts 2 findings right
 `lyrn doctor <path>` says what is off in one of them, how to put it right and why

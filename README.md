@@ -63,6 +63,7 @@ lyrn doctor: ~/demo-app, a `spa` project on standard 2026.11.6
 ✓ changelog  no release yet
 ✓ mark       a mark of its own
 ✓ assets     three levels in assets/, 3 copies and icons in place
+- turnout    no turnout.json
 ✓ language   48 text files in English, translations in their places
 ✓ private    nothing from this computer in 48 text files
 ✓ case       52 tracked files, no two named alike but for case
@@ -75,7 +76,7 @@ lyrn doctor: ~/demo-app, a `spa` project on standard 2026.11.6
 ✓ identity   commits as `Kirill Lakhtachev <lahtachev@gmail.com>`, the global identity; the global excludes file keeps assistant files out
 - line       the line's registry was not read - rigger is not installed here
 
-14 passed, 2 not applicable
+14 passed, 3 not applicable
 stack: node 22 · pnpm 10.34.9 · actions on the standard · updated yesterday
 ```
 
