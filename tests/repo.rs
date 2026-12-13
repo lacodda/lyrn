@@ -261,6 +261,8 @@ fn a_new_repository_is_created_and_kept_the_way_the_project_says() {
     let (dry, ok) = lyrn_repo(&work, &api, &remotes, &["--dry-run"]);
     assert!(ok, "{dry}");
     assert!(dry.contains("→ repository      create owner/demo, public"), "{dry}");
+    // A name longer than the column keeps a space after it.
+    assert!(dry.contains("- the settings below once the repository is there"), "{dry}");
     assert!(written(&github).is_empty(), "a dry run writes nothing: {:?}", written(&github));
 
     let (text, ok) = lyrn_repo(&work, &api, &remotes, &[]);

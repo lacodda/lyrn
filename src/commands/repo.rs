@@ -315,7 +315,9 @@ impl Report {
                 State::Skip => '-',
                 State::Failed => '✗',
             };
-            say!("{sign} {:<COLUMN$}{}", line.name, line.text);
+            // A name as long as the column still gets a space after it.
+            let width = COLUMN.max(line.name.chars().count() + 1);
+            say!("{sign} {:<width$}{}", line.name, line.text);
             if let Some(fix) = &line.fix {
                 say!("    → {fix}");
             }
