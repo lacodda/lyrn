@@ -26,5 +26,11 @@ auditConfig:
 # GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff), and svgo 4.1 - astro's, for the
 # site's icons - still asks for ^7. Version 8 has the same API and is ESM, as
 # its users here are. Drop this once svgo asks for 8 itself.
+#
+# domutils below 4.1.0 carries six more (GHSA-42h4-gpjh-8xhf,
+# GHSA-67qx-9g9r-35qr, GHSA-qx47-vpjg-465w, GHSA-f3vc-4w2g-4762,
+# GHSA-5pwf-qwq7-cwxj, GHSA-pvqx-4ghw-x6gp), and css-select 6 - svgo's -
+# asks for ^3. Drop this once svgo takes css-select 7, which asks for 4.
 overrides:
   css-what: ^8.1.0
+  domutils: ^4.1.0
