@@ -14,7 +14,8 @@ fn json(path: &str) -> serde_json::Value {
 }
 
 /// create-lyrn is released with lyrn: the same number, an exact pin on the
-/// wrapper of that number, and the same words on its npm page.
+/// wrapper of that number, the same words on its npm page, and npm asked for
+/// it once the release is out.
 ///
 /// The pin is written `npm:lyrn@X.Y.Z` rather than `X.Y.Z`: the release moves
 /// a manifest's own `version` and every `lyrn@X.Y.Z` in a text, but not a
@@ -35,10 +36,18 @@ fn create_lyrn_moves_with_the_wrapper_it_runs() {
     assert_eq!(create["description"], wrapper["description"]);
     assert_eq!(create["bin"]["create-lyrn"], "index.js");
 
-    let release = std::fs::read_to_string(repo_root().join("release.toml")).unwrap();
+    let release: toml::Table = toml::from_str(&std::fs::read_to_string(repo_root().join("release.toml")).unwrap()).unwrap();
+    let moved = release["project"]["manifests"].as_array().unwrap();
     assert!(
-        release.contains("\"npm/create/package.json\""),
+        moved.iter().any(|m| m.as_str() == Some("npm/create/package.json")),
         "release.toml does not move create-lyrn's version"
+    );
+    let checked = release["package"].as_array().unwrap();
+    assert!(
+        checked
+            .iter()
+            .any(|p| p["registry"].as_str() == Some("npm") && p["name"].as_str() == Some("create-lyrn")),
+        "release.toml does not ask npm for create-lyrn after a release"
     );
 }
 

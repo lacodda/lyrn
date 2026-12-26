@@ -5,6 +5,7 @@ name: Demo
 # so it never shows the work of an older one. The release's own lyrn, from
 # npm, writes it into an empty directory; those files replace the demo's, and
 # what changed is one commit there, on which the demo's own CI then runs.
+# Last, the release's `npm create lyrn` starts a project too, one nobody keeps.
 #
 # The push goes with a deploy key of the demo's: GITHUB_TOKEN reaches this
 # repository alone, and a token cannot push the workflows the demo carries
@@ -84,3 +85,16 @@ jobs:
           git commit --quiet -m "feat: what lyrn ${TAG#v} writes"
           git push --quiet origin HEAD:main
           echo "lyrn-demo now holds what lyrn ${TAG#v} writes: https://github.com/lacodda/lyrn-demo/commit/$(git rev-parse HEAD)"
+      # create-lyrn is a package of its own, handed out in its own time: the
+      # same wait. lyrn.toml names the lyrn that wrote it, which has to be the
+      # release's. After the demo, so a failure here does not hold it back.
+      - name: Start a project with the release's npm create lyrn
+        run: |
+          for attempt in $(seq 1 20); do
+            npm view "create-lyrn@${TAG#v}" version 2>/dev/null | grep -qx "${TAG#v}" && break
+            echo "npm does not hand out create-lyrn@${TAG#v} yet ($attempt of 20)"
+            sleep 15
+          done
+          cd "$RUNNER_TEMP"
+          npm create "lyrn@${TAG#v}" created -- --form spa --yes --no-hooks
+          grep -x "version = \"${TAG#v}\"" created/lyrn.toml

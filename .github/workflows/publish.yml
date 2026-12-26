@@ -121,9 +121,8 @@ jobs:
         working-directory: npm
 
   # `npm create lyrn` runs create-lyrn: the `lyrn new` of the wrapper above,
-  # whose exact version it depends on - so it goes out after it. Trusted
-  # publishing can be set up only for a package npm already has: until its
-  # first version is published by hand, the job says so and passes.
+  # whose exact version it depends on - so it goes out after it, and the same
+  # way: npm trusts this workflow to publish it.
   create-lyrn:
     needs: [release, npm]
     runs-on: ubuntu-latest
@@ -139,21 +138,18 @@ jobs:
           node-version: 24
           check-latest: true
           registry-url: https://registry.npmjs.org
-      - name: Check whether npm has create-lyrn, and this version of it
+      - name: Check whether this version is already on npm
         id: check
         working-directory: npm/create
         run: |
           version=$(node -p "require('./package.json').version")
-          if ! npm view create-lyrn name > /dev/null 2>&1; then
-            echo "::notice::create-lyrn is not on npm yet - its first version is published by hand, and trusted publishing takes over from there"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          elif npm view "create-lyrn@$version" version > /dev/null 2>&1; then
+          if npm view "create-lyrn@$version" version > /dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
             echo "create-lyrn $version is already on npm; nothing to do."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
           else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "published=false" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.check.outputs.publish == 'true'
+      - if: steps.check.outputs.published == 'false'
         run: npm publish
         working-directory: npm/create
 

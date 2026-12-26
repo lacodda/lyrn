@@ -7,11 +7,8 @@
 name = "lyrn"
 changelog = "CHANGELOG.md"
 # The crate, the npm wrapper that downloads its binary, and create-lyrn -
-# `npm create lyrn` - which runs that wrapper's `lyrn new`. create-lyrn is no
-# `[[package]]` below until npm has its first version: that one is published
-# by hand, trusted publishing can be set up only for a package npm already
-# has, and until then the release would check a registry for a version that
-# cannot be there.
+# `npm create lyrn` - which runs that wrapper's `lyrn new`. Each is a
+# `[[package]]` below too: a release is out once the registries hold all three.
 manifests = ["Cargo.toml", "npm/package.json", "npm/create/package.json"]
 # Left as written: ADRs and the archive of the standard record what happened,
 # and the reference pages show sample output with numbers of its own.
@@ -50,6 +47,12 @@ manifest = "Cargo.toml"
 registry = "npm"
 name = "lyrn"
 manifest = "npm/package.json"
+wraps = "lyrn"
+
+[[package]]
+registry = "npm"
+name = "create-lyrn"
+manifest = "npm/create/package.json"
 wraps = "lyrn"
 
 # The files the tag's release page has to carry: checked after the publish,
