@@ -111,6 +111,13 @@ PS> irm https://raw.githubusercontent.com/lacodda/lyrn/main/tools/install.ps1 | 
 The last two need no package manager. `lyrn update` moves lyrn on to its
 newest release, or names the command of the manager that installed it.
 
+With Node, a project can start with nothing installed: this is `lyrn new` of
+the newest release, its options after the `--`.
+
+```console
+$ npm create lyrn@latest my-app -- --form cli
+```
+
 ## Usage
 
 ```console

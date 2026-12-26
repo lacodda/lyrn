@@ -49,6 +49,21 @@ Whichever way it came, `lyrn update` moves it on to the newest release: an
 installer's lyrn it updates in place, and for one a package manager keeps it
 names that manager's command - see [lyrn update](/reference/update/).
 
+## Or install nothing
+
+With Node, npm fetches the newest lyrn, starts one project with it and puts
+nothing on the `PATH`:
+
+```console
+$ npm create lyrn@latest demo-app
+$ npm create lyrn@latest demo-app -- --form cli --accent kilna
+```
+
+It is `lyrn new`: the project's name, then any of
+[its options](/reference/new/#options) after a `--`, without which npm takes
+them for its own. For what comes once the project exists - `lyrn doctor`,
+`lyrn repo`, `lyrn upgrade` - install lyrn.
+
 ## Create a project
 
 ```console

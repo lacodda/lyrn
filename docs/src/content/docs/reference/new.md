@@ -15,6 +15,13 @@ The exception is `--form docs`, which adds a site to the repository it is run
 in. It never replaces a file either: if anything it would write is already
 there, it writes nothing and names each one. See [the docs form](/reference/forms/#docs).
 
+With Node and no lyrn installed, npm runs the same command from the newest
+release. The options go after a `--`, without which npm takes them for its own:
+
+```console
+$ npm create lyrn@latest <name> -- [options]
+```
+
 ## The name
 
 Lowercase letters, digits and hyphens, starting with a letter. That is the
