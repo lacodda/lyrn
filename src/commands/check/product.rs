@@ -113,10 +113,11 @@ impl Product {
     }
 
     /// Whether a package name is this product's: its own name, a name built
-    /// on it (`kasl-cli`, `dowel-ui`), or either under an npm scope.
+    /// on it (`kasl-cli`, `dowel-ui`), the one `npm create` looks for
+    /// (`create-lyrn`), or any of them under an npm scope.
     pub fn owns(&self, name: &str) -> bool {
         let unscoped = name.rsplit('/').next().unwrap_or(name);
-        unscoped == self.name || unscoped.starts_with(&format!("{}-", self.name))
+        unscoped == self.name || unscoped.starts_with(&format!("{}-", self.name)) || unscoped.strip_prefix("create-") == Some(self.name.as_str())
     }
 
     /// The manifests whose version is the product's, each with the number it
@@ -414,6 +415,7 @@ mod tests {
         let product = product(vec![
             manifest("Cargo.toml", "demo", Some("1.2.0"), true),
             manifest("npm/package.json", "demo-cli", Some("1.2.0"), true),
+            manifest("npm/create/package.json", "create-demo", Some("1.2.0"), true),
             manifest("web/package.json", "demo-web", Some("1.1.0"), false),
             // A placeholder in a private package: no version of its own.
             manifest("docs/package.json", "demo-docs", Some("0.0.1"), false),
@@ -422,7 +424,16 @@ mod tests {
             manifest("src-tauri/tauri.conf.json", "Demo", Some("1.2.0"), false),
         ]);
         let versioned: Vec<&str> = product.versioned().iter().map(|(m, _)| m.path.as_str()).collect();
-        assert_eq!(versioned, ["Cargo.toml", "npm/package.json", "web/package.json", "src-tauri/tauri.conf.json"]);
+        assert_eq!(
+            versioned,
+            [
+                "Cargo.toml",
+                "npm/package.json",
+                "npm/create/package.json",
+                "web/package.json",
+                "src-tauri/tauri.conf.json"
+            ]
+        );
         assert_eq!(product.version().map(|(m, v)| (m.path.as_str(), v)), Some(("Cargo.toml", "1.2.0")));
     }
 
