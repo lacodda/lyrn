@@ -19,6 +19,12 @@ the newest, merging each change into the files as they are now, and
 never changes once a release of lyrn has carried it: a later change to a file of
 the standard is a new version, and a second one in a month is `2026.11.1`.
 
+## 2026.12.2
+
+- shopfronts.yml downloads lyrn's installer whole before it runs it, and asks again when the network fails: an answer of 503 used to pass the step that installs and stop the next one with "lyrn: command not found".
+- `lyrn upgrade` names the shell of a script it moves into .github/actions/prepare, and the system of a package install; a script that names none makes GitHub refuse the whole action. `lyrn doctor` finds such an action, and `--fix` puts it right.
+- In the files a project starts with rather than the standard's: the cli and workspace forms' installers start the program they brought before it takes the place of the one that is there, so one that does not run on the machine changes nothing and is said to be so; the npm wrapper unpacks with Windows' own tar, as install.ps1 does, and installs from PowerShell 7 too; the archive for Linux is linked statically, `x86_64-unknown-linux-musl`, and starts on any Linux, where one built against the newest runner did not on Ubuntu 22.04 or Debian 12. `lyrn check` holds a wrapper to the first and warns of a build that is not the second.
+
 ## 2026.12.1
 
 - llms.txt is a file of the standard: the map an agent reads first, to the README, the contributing guide, the decisions and the changelog. `lyrn adopt` writes it as `lyrn new` always has, its links fitted to what the repository holds - a CONTRIBUTING.md it does not have is left out, a licence kept as LICENSE.md is linked under that name, a log of decisions of its own is linked where it is. `lyrn upgrade` brings it where there is none and never merges into one that is there, and in a lyrn project without it `lyrn doctor` says so and `--fix` writes it as adopt would.
