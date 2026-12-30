@@ -233,8 +233,9 @@ pub struct Recorded {
 }
 
 /// Records a new repository of the line: the project, the shape it has,
-/// its hub written out of the record, and its skill. Only the first step
-/// failing fails the whole: the rest is said and left.
+/// its hub written out of the record, and the assistant's skill, one for
+/// every project since rigger 0.59, whose table gains it. Only the first
+/// step failing fails the whole: the rest is said and left.
 pub fn record(root: &Path, name: &str, form: Option<&str>, profile: &Profile) -> Result<Recorded, String> {
     let path = root.display().to_string();
     ask(&["project", "add", &path, "--name", name])?;
@@ -254,8 +255,8 @@ pub fn record(root: &Path, name: &str, form: Option<&str>, profile: &Profile) ->
             Err(reason) => recorded.missed.push(format!("its hub: {reason}")),
         }
     }
-    if let Err(reason) = ask(&["skill", name, "--install"]) {
-        recorded.missed.push(format!("its skill: {reason}"));
+    if let Err(reason) = ask(&["skill", "--install"]) {
+        recorded.missed.push(format!("the skill: {reason}"));
     }
     Ok(recorded)
 }

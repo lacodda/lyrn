@@ -608,7 +608,7 @@ fn register_with_turnout(plan: &Plan, root: &Path) {
 }
 
 /// A repository made where the line keeps its repositories joins the
-/// record with its hub and its skill, so the project is one the next sitting
+/// record with its hub and a row in the skill, so the project is one the next sitting
 /// can be started on - rather than a directory someone has to remember to
 /// `rigger project add`. Where it is made decides, not a flag: rigger's
 /// profile names the directories the line's repositories sit in, and a

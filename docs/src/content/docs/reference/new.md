@@ -244,8 +244,8 @@ alone, and named. `--no-hooks` skips this too.
 A repository made where the line keeps its repositories joins
 [rigger's](https://lacodda.github.io/rigger/) record the moment it exists: the
 project is recorded, with the shape the form gives it, its hub is written out
-of the record, and its skill is installed - so the next sitting can start on
-it, rather than on a directory someone has to remember to record.
+of the record, and the assistant's skill lists it - so the next sitting can
+start on it, rather than on a directory someone has to remember to record.
 
 ```console
 Recorded in rigger as my-app, its hub at ~/notes/Projects/my-app.

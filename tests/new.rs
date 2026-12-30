@@ -484,7 +484,8 @@ fn template_without_a_fetch(at: &Path) -> std::path::PathBuf {
 }
 
 /// The project starts its life in the record: recorded, its shape, its hub
-/// written out of the record, its skill - the moment the repository exists.
+/// written out of the record, its row in the skill - the moment the repository
+/// exists.
 #[test]
 fn a_repository_made_where_the_line_lives_joins_the_record() {
     let line = tempfile::tempdir().unwrap();
@@ -516,7 +517,7 @@ fn a_repository_made_where_the_line_lives_joins_the_record() {
         "--name demo-tool",
         "project mark demo-tool --form cli",
         "export demo-tool --hub",
-        "skill demo-tool --install",
+        "skill --install",
     ] {
         assert!(calls.contains(call), "no `{call}` in:\n{calls}");
     }
