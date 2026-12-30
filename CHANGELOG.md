@@ -8,6 +8,34 @@ last release, which follow [Conventional Commits](https://www.conventionalcommit
 $ git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
 ```
 
+## 🎉 [2.28.1] - 2026-12-30
+
+### Build
+
+- Take domutils 4.1 under css-select, past six advisories
+
+### 📖 Documentation
+
+- Show npm create lyrn as a way to start a project
+
+### 🛟 Miscellaneous Tasks
+
+- Hold create-lyrn to the release as the wrapper is
+- Skip winget until the package is in winget-pkgs, pin the action
+- Wait for npm to hand out the release before installing it
+
+### 🛠️ Bug Fixes
+
+- Ask rigger for the one skill it writes since 0.59
+- Say of an archive only new Linuxes start
+- Link the archive for Linux statically
+- Stop where lyrn's installer could not be downloaded
+- Start the program before it takes the old one's place
+- Unpack the release with Windows' own tar
+- Count create-<name> among the packages of a product
+- Name the shell and the system of a step that moves
+- Take domutils 4.1 under the docs site's css-select
+
 ## 🎉 [2.28.0] - 2026-12-13
 
 ### ✨ Features
