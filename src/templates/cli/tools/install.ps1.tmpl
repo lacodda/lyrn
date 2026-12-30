@@ -49,13 +49,35 @@ try {
     & (Join-Path $env:SystemRoot "System32\tar.exe") -xf (Join-Path $tmp "{{ name }}.zip") -C $tmp
     if ($LASTEXITCODE -ne 0) { throw "tar could not unpack {{ name }}.zip" }
     New-Item -ItemType Directory -Force $dir | Out-Null
+    # Started once before it takes the place of the one that is there: a
+    # program that does not run on this machine changes nothing on it.
+    $new = Join-Path $dir "{{ name }}.new.exe"
+    Copy-Item (Join-Path $tmp "$name\{{ name }}.exe") $new -Force
+    $starts = $false
+    try {
+        # Not with `&`: what Windows cannot load, PowerShell hands on to the
+        # shell, which answers with a window and waits for a click.
+        $start = New-Object Diagnostics.ProcessStartInfo $new, "--version"
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $run = [Diagnostics.Process]::Start($start)
+        $run.StandardOutput.ReadToEnd() | Out-Null
+        $run.WaitForExit()
+        $starts = $run.ExitCode -eq 0
+    } catch {
+        Write-Host $_.Exception.Message
+    }
+    if (-not $starts) {
+        Remove-Item $new -Force -ErrorAction SilentlyContinue
+        throw "{{ name }} $tag does not start on this system, so nothing was changed; build it here instead: cargo install {{ name }}"
+    }
     # A running {{ name }}.exe cannot be overwritten, but it can be renamed: the
     # old one steps aside, so an update does not fail while the program runs.
     # It is deleted below, or by the next install once it no longer runs.
     if (Test-Path $target) {
         Move-Item $target "$target.old-$([guid]::NewGuid())" -Force
     }
-    Copy-Item (Join-Path $tmp "$name\{{ name }}.exe") $target -Force
+    Move-Item $new $target -Force
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

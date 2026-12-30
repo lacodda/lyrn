@@ -123,14 +123,14 @@ fn the_installers_leave_the_path_alone_when_asked() {
 }
 
 /// Windows will not overwrite a program that is running, but it will rename
-/// it. An installer that copies over the old exe fails exactly when it is
+/// it. An installer that writes over the old exe fails exactly when it is
 /// needed most: updating a program from inside itself, or while it serves.
 #[test]
 fn the_windows_installer_moves_a_running_program_aside() {
     let ps1 = code("install.ps1");
     let aside = ps1.find("Move-Item $target").expect("install.ps1 never moves the installed program aside");
-    let copy = ps1.find("Copy-Item").expect("install.ps1 copies the program into place");
-    assert!(aside < copy, "install.ps1 moves the old program aside only after copying over it");
+    let into_place = ps1.find("Move-Item $new $target").expect("install.ps1 never moves the new program into place");
+    assert!(aside < into_place, "install.ps1 moves the old program aside only after writing over it");
     assert!(ps1.contains(".exe.old-*"), "install.ps1 never cleans up the programs it moved aside");
 }
 
@@ -222,30 +222,15 @@ fn serve(file: String, archive: Vec<u8>) -> (String, Arc<Mutex<Vec<String>>>) {
     (releases, asked)
 }
 
-/// The installer for this machine, run against a release served from it: it
-/// reads the newest tag from the redirect, downloads that tag's archive,
-/// unpacks it and puts the program where it was told to. Reading a script
-/// proves what it says; only running it proves that a quoting slip, a changed
-/// URL or an unpacker that fails on this system is not in it - here, on every
-/// system the release builds for, rather than on a stranger's after a release.
-#[test]
-fn the_installer_installs_the_release_it_is_pointed_at() {
+/// This machine's installer, run against a release that carries `program`:
+/// what it left in `installed`, what it said and whether it went well, and
+/// every path it asked for.
+fn install(program: &[u8], target: &str, installed: &Path) -> (bool, String, Vec<String>) {
     let name = env!("CARGO_PKG_NAME");
     let prefix = env_prefix();
-    let Some(target) = this_target() else {
-        // No build is released for this machine: the installer says so, and
-        // points at a way that works, rather than downloading nothing.
-        let out = Command::new("sh").arg(root().join("tools").join("install.sh")).output().expect("cannot run sh");
-        let said = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success() && said.contains("cargo install"), "{said}");
-        return;
-    };
     let dir = tempfile::tempdir().unwrap();
-    let program = b"the program, as the release packed it".to_vec();
-    let (file, archive) = pack(dir.path(), name, target, &program);
+    let (file, archive) = pack(dir.path(), name, target, program);
     let (releases, asked) = serve(file, archive);
-    let installed = dir.path().join("installed");
-
     let mut installer = if cfg!(windows) {
         // Windows PowerShell, which every Windows has: the oldest shell a
         // stranger pastes the line into.
@@ -260,22 +245,68 @@ fn the_installer_installs_the_release_it_is_pointed_at() {
     };
     let out = installer
         .env(format!("{prefix}_RELEASES_URL"), &releases)
-        .env(format!("{prefix}_INSTALL_DIR"), &installed)
+        .env(format!("{prefix}_INSTALL_DIR"), installed)
         .env(format!("{prefix}_NO_PATH"), "1")
         .env_remove(format!("{prefix}_VERSION"))
         .output()
         .expect("cannot run the installer");
     let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(out.status.success(), "the installer failed:\n{said}");
+    let asked = asked.lock().unwrap().clone();
+    (out.status.success(), said, asked)
+}
 
-    let exe = installed.join(if cfg!(windows) { format!("{name}.exe") } else { name.to_string() });
+/// Where the installer puts the program.
+fn exe_in(installed: &Path) -> PathBuf {
+    let name = env!("CARGO_PKG_NAME");
+    installed.join(if cfg!(windows) { format!("{name}.exe") } else { name.to_string() })
+}
+
+/// The installer for this machine, run against a release served from it: it
+/// reads the newest tag from the redirect, downloads that tag's archive,
+/// unpacks it and puts the program where it was told to. Reading a script
+/// proves what it says; only running it proves that a quoting slip, a changed
+/// URL or an unpacker that fails on this system is not in it - here, on every
+/// system the release builds for, rather than on a stranger's after a release.
+#[test]
+fn the_installer_installs_the_release_it_is_pointed_at() {
+    let Some(target) = this_target() else {
+        // No build is released for this machine: the installer says so, and
+        // points at a way that works, rather than downloading nothing.
+        let out = Command::new("sh").arg(root().join("tools").join("install.sh")).output().expect("cannot run sh");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && said.contains("cargo install"), "{said}");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    // The program itself: the installer starts what it brought.
+    let program = std::fs::read(env!(concat!("CARGO_BIN_EXE_", env!("CARGO_PKG_NAME")))).unwrap();
+    let (well, said, asked) = install(&program, target, dir.path());
+    assert!(well, "the installer failed:\n{said}");
+
+    let exe = exe_in(dir.path());
     let got = std::fs::read(&exe).unwrap_or_default();
     assert!(got == program, "{} is not the program the release carries:\n{said}", exe.display());
     assert!(said.contains(TAG), "the installer never named the release it installed:\n{said}");
-    let asked = asked.lock().unwrap();
     assert_eq!(
         asked.first().map(String::as_str),
         Some("/releases/latest"),
         "the newest tag was not read from the redirect of /releases/latest: {asked:?}"
     );
+}
+
+/// A release that does not start on this machine - built against a newer C
+/// library, for another processor - is told as that, and the program that was
+/// there goes on working. "Installed" and a program that does not run is the
+/// worst first minute there is.
+#[test]
+fn a_program_that_does_not_start_takes_nothing_s_place() {
+    let Some(target) = this_target() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(exe_in(dir.path()), "the program that was there").unwrap();
+    let (well, said, _) = install(b"#!/bin/sh\nexit 1\n", target, dir.path());
+    assert!(!well && said.contains("does not start on this system"), "{said}");
+    assert!(!said.contains("Installed"), "{said}");
+    let left: Vec<PathBuf> = std::fs::read_dir(dir.path()).unwrap().map(|entry| entry.unwrap().path()).collect();
+    assert_eq!(left, [exe_in(dir.path())], "{said}");
+    assert_eq!(std::fs::read_to_string(&left[0]).unwrap(), "the program that was there");
 }

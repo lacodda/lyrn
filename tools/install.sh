@@ -52,11 +52,23 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 echo "Downloading $URL"
-curl -fsSL "$URL" | tar xz -C "$TMP"
+# To a file and not into tar: a transfer that broke is asked for again whole.
+curl -fsSL --retry 3 -o "$TMP/release.tar.gz" "$URL"
+tar xzf "$TMP/release.tar.gz" -C "$TMP"
 
 BIN_DIR="${LYRN_INSTALL_DIR:-$HOME/.local/bin}"
 mkdir -p "$BIN_DIR"
-install -m 755 "$TMP/$NAME/lyrn" "$BIN_DIR/lyrn"
+# Started once before it takes the place of the one that is there: a program
+# that does not run on this machine changes nothing on it, and nobody is told
+# "Installed" about it. Started where it will live, because some machines run
+# nothing from a temporary directory.
+install -m 755 "$TMP/$NAME/lyrn" "$BIN_DIR/lyrn.new"
+if ! "$BIN_DIR/lyrn.new" --version >/dev/null; then
+    rm -f "$BIN_DIR/lyrn.new"
+    echo "lyrn $TAG does not start on this system, so nothing was changed; build it here instead: cargo install lyrn" >&2
+    exit 1
+fi
+mv -f "$BIN_DIR/lyrn.new" "$BIN_DIR/lyrn"
 echo "Installed lyrn $TAG to $BIN_DIR/lyrn"
 
 # LYRN_NO_PATH: an install into a scratch directory - `lyrn check --release

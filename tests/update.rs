@@ -208,6 +208,26 @@ fn the_installer_s_lyrn_is_updated_by_the_installer_of_the_newest_release() {
     assert!(dir.path().join("bin").join(exe()).is_file(), "{text}");
 }
 
+/// A release that does not start on this machine is told as that, and the
+/// lyrn that was there stays: `Installed` about a program that does not run
+/// is what lyrn's own Linux build said on Ubuntu 22.04.
+#[test]
+fn a_release_that_does_not_start_leaves_the_lyrn_that_was_there() {
+    let Some(target) = this_target() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let program = copy_of_lyrn(dir.path(), "bin");
+    let release = tempfile::tempdir().unwrap();
+    let archive = pack(release.path(), target, b"#!/bin/sh\nexit 1\n");
+    let (github, _) = serve(TAG, Some(archive));
+    let out = update(&program, &github);
+    let text = said(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("does not start on this system"), "{text}");
+    let left: Vec<_> = std::fs::read_dir(dir.path().join("bin")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, [std::ffi::OsString::from(exe())], "{text}");
+    assert_eq!(std::fs::read(&program).unwrap(), std::fs::read(env!("CARGO_BIN_EXE_lyrn")).unwrap());
+}
+
 /// Where a script can stand in for the program, the whole way: the release
 /// installed, and the lyrn now in the directory saying it is the newest.
 #[cfg(unix)]
