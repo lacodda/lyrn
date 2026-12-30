@@ -1,5 +1,5 @@
 An installer is a shopfront too: the line the README tells a stranger to
-paste. Five things went wrong with the line's installers, each once.
+paste. Seven things went wrong with the line's installers, each once.
 
 One was copied from a sibling and kept the sibling's repository. The rule
 holds every installer - tools/install.sh, tools/install.ps1 - to name the
@@ -29,3 +29,13 @@ a Windows installer that unpacks to tar by its full path - System32\tar.exe,
 the bsdtar Windows has carried since 10 1803, which reads a zip; a bare `tar`
 is whichever one comes first on the PATH - and to stopping when $LASTEXITCODE
 says the unpack failed, rather than going on to install nothing.
+
+One could not be installed from npm at all: the wrapper's download.js asked
+powershell.exe for the same Expand-Archive, which failed under PowerShell 7,
+said so and left with 0, and the wrapper went on to rename a program that was
+not there. The scripts under npm/ are held to the same tar.
+
+One said "Installed" about a program that did not start: built on
+ubuntu-latest, it asked for a C library newer than Ubuntu 22.04 and Debian 12
+have. A build for unknown-linux-gnu made there is a warning; built for
+unknown-linux-musl, it asks for a kernel and nothing else.

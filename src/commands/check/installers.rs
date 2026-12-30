@@ -13,9 +13,11 @@
 //! every target the installers ask for to the files of the release page.
 
 use regex::Regex;
+use yaml_rust2::{Yaml, YamlLoader};
 
 use super::product::{Kind, Product};
 use crate::commands::doctor::{Finding, Outcome, Repo, plural};
+use crate::workflows;
 
 const INSTALLERS: &[&str] = &["tools/install.sh", "tools/install.ps1", "install.sh", "install.ps1"];
 
@@ -48,6 +50,8 @@ pub fn check(repo: &Repo, product: &Product) -> Outcome {
         }
         if installer.ends_with(".ps1") {
             findings.extend(unpacking(installer, &text));
+        } else if text.contains("-unknown-linux-gnu") {
+            findings.extend(newest_glibc(repo, installer));
         }
         for captures in cargo_install.captures_iter(&text) {
             let name = &captures[1];
@@ -60,6 +64,9 @@ pub fn check(repo: &Repo, product: &Product) -> Outcome {
                 );
             }
         }
+    }
+    for wrapper in repo.files.iter().filter(|f| is_wrapper(f)) {
+        findings.extend(wrapper_unpacking(wrapper, &repo.read_text(wrapper).unwrap_or_default()));
     }
     // The engine's own reading: every target an installer asks for is a file
     // the release page will carry, by release.toml's `[page] assets`.
@@ -116,9 +123,76 @@ fn unpacking(installer: &str, text: &str) -> Vec<Finding> {
     findings
 }
 
+/// The build for Linux that an installer brings, made against the C library
+/// of GitHub's newest runner: it asks every machine for one as new. A program
+/// built so did not start on Ubuntu 22.04 for dozens of releases, and its
+/// installer said "Installed".
+fn newest_glibc(repo: &Repo, installer: &str) -> Option<Finding> {
+    let (file, runner) = repo.files.iter().filter(|f| workflows::is_workflow(f)).find_map(|file| {
+        let docs = YamlLoader::load_from_str(&repo.read_text(file)?).ok()?;
+        Some((file, built_against_the_newest(docs.first()?)?))
+    })?;
+    Some(
+        Finding::warn(format!(
+            "{installer} brings a build for Linux that starts only where glibc is as new as on {runner}, where {file} makes it: not on Ubuntu 22.04 or Debian 12"
+        ))
+        .fix("build it for x86_64-unknown-linux-musl, which asks for a kernel and nothing else; where a library stands in the way, on an older runner"),
+    )
+}
+
+/// The runner a matrix pairs with a glibc target, where it is one that moves
+/// with Ubuntu's newest: `{ os: ubuntu-latest, target: x86_64-unknown-linux-gnu }`.
+fn built_against_the_newest(doc: &Yaml) -> Option<String> {
+    match doc {
+        Yaml::Hash(keys) => {
+            let says = |wanted: &dyn Fn(&str) -> bool| keys.values().filter_map(Yaml::as_str).find(|v| wanted(v));
+            let runner = says(&|v| v == "ubuntu-latest" || v.starts_with("ubuntu-24") || v.starts_with("ubuntu-26"));
+            match (says(&|v| v.contains("-unknown-linux-gnu")), runner) {
+                (Some(_), Some(runner)) => Some(runner.to_string()),
+                _ => keys.values().find_map(built_against_the_newest),
+            }
+        }
+        Yaml::Array(items) => items.iter().find_map(built_against_the_newest),
+        _ => None,
+    }
+}
+
+/// Whether a file is a script of the npm wrapper, which installs the program
+/// where npm is the way in.
+fn is_wrapper(path: &str) -> bool {
+    path.starts_with("npm/") && matches!(path.rsplit_once('.'), Some((_, "js" | "cjs" | "mjs")))
+}
+
+/// How the npm wrapper unpacks the release on Windows. `Expand-Archive` fails
+/// there as it does in an installer, and worse: asked by `-Command` it leaves
+/// with 0, so the wrapper goes on to a program that was never unpacked.
+fn wrapper_unpacking(wrapper: &str, text: &str) -> Option<Finding> {
+    let code = |l: &&str| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*");
+    text.lines()
+        .map(str::trim)
+        .filter(code)
+        .any(|l| l.to_ascii_lowercase().contains("expand-archive"))
+        .then(|| {
+            Finding::fail(format!(
+                "{wrapper} unpacks with Expand-Archive, which fails in Windows PowerShell started from PowerShell 7 and says it did not"
+            ))
+            .fix(r#"unpack with Windows' own tar by its full path: `spawnSync(path.join(process.env.SystemRoot, "System32", "tar.exe"), ["-xf", archive])`"#)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_npm_wrapper_unpacks_with_tar_too() {
+        let ours = include_str!("../../../npm/download.js");
+        assert!(wrapper_unpacking("npm/download.js", ours).is_none(), "its comment may say what it does not do");
+        let old = "spawnSync(\"powershell.exe\", [\"-Command\", \"Expand-Archive -LiteralPath 'a.zip'\"]);\n";
+        assert!(wrapper_unpacking("npm/download.js", old).is_some_and(|f| f.what.starts_with("npm/download.js unpacks with Expand-Archive")));
+        assert!(is_wrapper("npm/download.js") && is_wrapper("npm/create/index.js"));
+        assert!(!is_wrapper("npm/package.json") && !is_wrapper("app/src/npm/download.js"));
+    }
 
     fn said(text: &str) -> Vec<String> {
         unpacking("tools/install.ps1", text).into_iter().map(|f| f.what).collect()

@@ -194,7 +194,15 @@ A Windows installer that unpacks the release does it with tar by its full
 path, `System32\tar.exe`, and stops when `$LASTEXITCODE` says the unpack
 failed. `Expand-Archive` fails in Windows PowerShell started from PowerShell
 7, which stopped the release of lyrn 2.22.0, and a bare `tar` is whichever one
-comes first on the `PATH`, which may read no zip.
+comes first on the `PATH`, which may read no zip. The scripts of the npm
+wrapper, under `npm/`, are held to the same: there `Expand-Archive` fails and
+leaves with 0, and the wrapper goes on to a program that was never unpacked.
+
+A build for Linux made on `ubuntu-latest` for `x86_64-unknown-linux-gnu` starts
+only where glibc is as new as that runner's - not on Ubuntu 22.04, Debian 12 or
+Alpine. An installer that brings one is a warning; the way out is a static
+build, `x86_64-unknown-linux-musl`, or an older runner where a library stands
+in the way of one.
 
 With a `release.toml`, the engine holds them to the release page too: every
 target an installer asks for - `x86_64-pc-windows-msvc`, `aarch64-apple-darwin`

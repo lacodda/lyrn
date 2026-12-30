@@ -291,6 +291,41 @@ fn the_installers_ask_for_what_the_release_page_carries() {
     assert!(report.contains("asks for x86_64-unknown-linux-gnu"), "{report}");
 }
 
+/// A build for Linux linked against the newest runner's C library asks every
+/// machine for one as new: `lyrn check` says so where the installer brings
+/// one, and has nothing to say about the static build the form makes, nor
+/// about one built on an older runner on purpose.
+#[test]
+fn a_linux_build_that_only_new_machines_start_is_said() {
+    let (_dir, root) = generate("cli", &[]);
+    commit(&root);
+    let said = |report: &str| report.contains("starts only where glibc is as new as on ubuntu-latest");
+    let report = run(&root);
+    assert!(!said(&report), "{report}");
+
+    let workflow = root.join(".github/workflows/release.yml");
+    for file in [
+        workflow.clone(),
+        root.join("release.toml"),
+        root.join("tools/install.sh"),
+        root.join("npm/download.js"),
+    ] {
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("x86_64-unknown-linux-musl"), "{}", file.display());
+        fs::write(&file, text.replace("x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu")).unwrap();
+    }
+    let report = run(&root);
+    assert!(said(&report) && report.contains(".github/workflows/release.yml"), "{report}");
+    assert!(!report.contains("✗ installers"), "a warning, not a failure:\n{report}");
+
+    let text = fs::read_to_string(&workflow).unwrap();
+    let older = text.replacen("- os: ubuntu-latest", "- os: ubuntu-22.04", 1);
+    assert_ne!(older, text);
+    fs::write(&workflow, older).unwrap();
+    let report = run(&root);
+    assert!(!said(&report), "{report}");
+}
+
 /// A program released for Windows alone is asked for no install.sh: nitid
 /// kept one that only says so, because `[post.install]` wanted the file, and
 /// `installers` then warned that it named no target. Neither the script nor
