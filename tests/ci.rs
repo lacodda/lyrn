@@ -274,6 +274,20 @@ runs:
         );
     }
 
+    // A script with no shell in it: GitHub takes none of such an action, so
+    // nothing of it runs here either.
+    let shellless = action.replacen("      shell: bash\n      run: echo \"PREPARED", "      run: echo \"PREPARED", 1);
+    assert_ne!(shellless, action);
+    write(repo.path(), ".github/actions/prepare/action.yml", &shellless);
+    git(repo.path(), &["commit", "--quiet", "--no-verify", "-am", "ci: forget a shell"]);
+    let (report, passed) = ci(repo.path(), cache.path(), &[]);
+    assert!(!passed, "{report}");
+    assert!(
+        report.contains("`Leave the environment prepared` in ./.github/actions/prepare names no `shell:`"),
+        "{report}"
+    );
+    assert!(!report.contains("✓ Say"), "{report}");
+
     // Without the file the hook is a step that does not run.
     git(repo.path(), &["rm", "-r", "--quiet", ".github/actions"]);
     let without = workflow

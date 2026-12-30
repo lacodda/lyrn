@@ -20,8 +20,14 @@
 //! step among a job's first ones, before any of the project's own commands,
 //! that sets up a program - an action the standard itself never uses, or a
 //! system package manager's install.
+//!
+//! A step of a job and a step of an action are not written alike. A job has a
+//! shell for the steps that name none; an action has not, and GitHub refuses
+//! the whole of one with a script and no `shell:`. A job runs on the systems it
+//! names; the action runs in every job that builds, so `apt-get` has to say it
+//! is for Linux. A step that moves is told both.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use regex::Regex;
 use yaml_rust2::{Yaml, YamlLoader};
@@ -41,8 +47,8 @@ pub struct Hand {
     /// Its lines - the comments right above it, then the step - at the
     /// indentation of a list's items, as an action's steps take it.
     text: Vec<String>,
-    /// The step as YAML reads it, which is how two jobs' copies are the same.
-    doc: Yaml,
+    /// What it does, which is how two jobs' copies are the same.
+    work: Work,
     /// What it sets up, for a finding: the action, or the script's first line.
     pub what: String,
     /// The jobs that wrote it, by id.
@@ -186,19 +192,118 @@ impl Standard {
     }
 }
 
-/// Whether a script installs system packages.
-fn installs_packages(script: &str) -> bool {
-    let install =
-        Regex::new(r"(?m)^\s*(?:sudo\s+)?(?:apt-get|apt|dnf|yum|snap|apk|pacman)\s+(?:-\S+\s+)*(?:install|add|-S)\b|\b(?:brew|choco|winget|scoop)\s+install\b")
-            .expect("a valid pattern");
-    install.is_match(script)
+/// The systems whose package managers a script installs with, as
+/// `runner.os` names them.
+fn installs_on(script: &str) -> Vec<&'static str> {
+    [
+        (
+            "Linux",
+            r"(?m)^\s*(?:sudo\s+)?(?:apt-get|apt|dnf|yum|snap|apk|pacman)\s+(?:-\S+\s+)*(?:install|add|-S)\b",
+        ),
+        ("macOS", r"\bbrew\s+install\b"),
+        ("Windows", r"\b(?:choco|winget|scoop)\s+install\b"),
+    ]
+    .into_iter()
+    .filter(|(_, install)| Regex::new(install).expect("a valid pattern").is_match(script))
+    .map(|(system, _)| system)
+    .collect()
 }
 
-/// Whether a step reads a secret other than the job's own token, which an
-/// action cannot: secrets reach an action only as its inputs.
-fn needs_a_secret(text: &str) -> bool {
+/// Whether a script installs system packages.
+fn installs_packages(script: &str) -> bool {
+    !installs_on(script).is_empty()
+}
+
+/// Whether a step says what only a job's step can: a secret other than the
+/// job's own token, a variable of the repository, what another job answered -
+/// they reach an action only as its inputs - or a time limit, which no step of
+/// an action has.
+fn is_the_job_s_alone(text: &str) -> bool {
     let secret = Regex::new(r"secrets\.([A-Za-z_][A-Za-z0-9_]*)").expect("a valid pattern");
-    secret.captures_iter(text).any(|c| &c[1] != "GITHUB_TOKEN")
+    let others = Regex::new(r"\$\{\{[^}]*\b(?:vars|needs)\.|(?m)^(?:- )?\s*timeout-minutes:").expect("a valid pattern");
+    secret.captures_iter(text).any(|c| &c[1] != "GITHUB_TOKEN") || others.is_match(text)
+}
+
+/// The condition that keeps a step on the one system its package manager is
+/// of; none for a script that chooses between several itself.
+fn system_condition(script: &str) -> Option<String> {
+    match installs_on(script).as_slice() {
+        [system] => Some(format!("runner.os == '{system}'")),
+        _ => None,
+    }
+}
+
+/// The shell a script gets where nothing names one: GitHub's own choice for
+/// the system the step is for.
+fn shell_for(step: &Yaml, runs_on: Option<&str>) -> &'static str {
+    let script = step["run"].as_str().unwrap_or_default();
+    let condition = step["if"].as_str().unwrap_or_default();
+    let windows = installs_on(script) == ["Windows"]
+        || condition.contains("runner.os == 'Windows'")
+        || runs_on.is_some_and(|label| label.to_ascii_lowercase().starts_with("windows"));
+    if windows { "pwsh" } else { "bash" }
+}
+
+/// What a step does, by its keys: not what it is called, and with what an
+/// action's step has to say filled in where it does not.
+type Work = BTreeMap<String, Yaml>;
+
+fn work(step: &Yaml) -> Work {
+    let mut out = Work::new();
+    for (key, value) in step.as_hash().into_iter().flatten() {
+        let Some(key) = key.as_str().filter(|k| *k != "name") else { continue };
+        let value = match (key, value.as_str()) {
+            ("if", Some(condition)) => {
+                let bare = condition.trim();
+                let bare = bare.strip_prefix("${{").and_then(|c| c.strip_suffix("}}")).unwrap_or(bare);
+                Yaml::String(bare.trim().to_string())
+            }
+            ("run", Some(script)) => Yaml::String(script.trim().to_string()),
+            _ => value.clone(),
+        };
+        out.insert(key.to_string(), value);
+    }
+    if let Some(script) = step["run"].as_str() {
+        out.entry("shell".to_string())
+            .or_insert_with(|| Yaml::String(shell_for(step, None).to_string()));
+        if let Some(condition) = system_condition(script) {
+            out.entry("if".to_string()).or_insert(Yaml::String(condition));
+        }
+    }
+    out
+}
+
+/// A step's line as a list indented by `column` holds it: an empty one stays
+/// empty.
+fn listed(line: &str, column: usize) -> String {
+    if line.is_empty() {
+        String::new()
+    } else {
+        format!("{}{line}", " ".repeat(column))
+    }
+}
+
+/// The line of a step that opens its `run`, and the column its keys stand in.
+fn run_line(text: &[String]) -> Option<(usize, usize)> {
+    let first = text.iter().position(|l| l.starts_with("- "))?;
+    let column = text[first].len() - text[first][1..].trim_start().len();
+    let at = (first..text.len()).find(|&i| (i == first || indent(&text[i]) == column) && text[i].get(column..).is_some_and(|l| l.starts_with("run:")))?;
+    Some((at, column))
+}
+
+/// `keys` said right above a step's `run`.
+fn say_above_run(text: &mut Vec<String>, keys: &[String]) {
+    let (Some((at, column)), false) = (run_line(text), keys.is_empty()) else {
+        return;
+    };
+    let pad = " ".repeat(column);
+    let mut said: Vec<String> = keys.iter().map(|k| format!("{pad}{k}")).collect();
+    if text[at].starts_with("- ") {
+        // `run` was the step's first key: the dash goes to what is first now.
+        said[0] = format!("-{}{}", &pad[1..], keys[0]);
+        text[at] = format!("{pad}{}", &text[at][column..]);
+    }
+    text.splice(at..at, said);
 }
 
 /// A step as one item of a list, its lines at no indentation.
@@ -234,6 +339,9 @@ pub fn take_out(text: &str, hooked: &dyn Fn(&str) -> bool, standard: &Standard) 
     for list in lists(&lines) {
         let Some(job) = list.job.as_deref().filter(|job| hooked(job)) else { continue };
         let Some(steps) = doc["jobs"][job]["steps"].as_vec() else { continue };
+        // The shell a script of this job gets when it names none.
+        let default = [&doc["jobs"][job], &doc].into_iter().find_map(|d| d["defaults"]["run"]["shell"].as_str());
+        let runs_on = doc["jobs"][job]["runs-on"].as_str();
         // Read as text and as YAML, the two have to agree step for step.
         if steps.len() != list.items.len() {
             continue;
@@ -259,13 +367,24 @@ pub fn take_out(text: &str, hooked: &dyn Fn(&str) -> bool, standard: &Standard) 
                 continue;
             }
             let raw = item_text(&lines, *item, list.item_indent);
-            if needs_a_secret(&raw.join("\n")) {
+            if is_the_job_s_alone(&raw.join("\n")) {
                 continue;
             }
-            let moved: Vec<String> = raw.iter().map(|l| l.replace("secrets.GITHUB_TOKEN", "github.token")).collect();
+            let mut moved: Vec<String> = raw.iter().map(|l| l.replace("secrets.GITHUB_TOKEN", "github.token")).collect();
+            if let Some(script) = run {
+                let mut keys = Vec::new();
+                if step["if"].is_badvalue() {
+                    keys.extend(system_condition(script).map(|c| format!("if: {c}")));
+                }
+                if step["shell"].is_badvalue() {
+                    keys.push(format!("shell: {}", default.unwrap_or_else(|| shell_for(step, runs_on))));
+                }
+                say_above_run(&mut moved, &keys);
+            }
             let Some(parsed) = item_doc(&moved) else { continue };
+            let does = work(&parsed);
             cut.push((item.0, item.2));
-            match hands.iter_mut().find(|h| h.doc == parsed) {
+            match hands.iter_mut().find(|h| h.work == does) {
                 Some(hand) => {
                     if !hand.jobs.iter().any(|j| j == job) {
                         hand.jobs.push(job.to_string());
@@ -273,7 +392,7 @@ pub fn take_out(text: &str, hooked: &dyn Fn(&str) -> bool, standard: &Standard) 
                 }
                 None => hands.push(Hand {
                     text: moved,
-                    doc: parsed,
+                    work: does,
                     what: uses.map_or_else(
                         || {
                             run.and_then(|r| r.lines().map(str::trim).find(|l| !l.is_empty()))
@@ -302,7 +421,7 @@ pub fn take_out(text: &str, hooked: &dyn Fn(&str) -> bool, standard: &Standard) 
 /// `more` added to `hands`, a step two files both wrote said once.
 pub fn gather(hands: &mut Vec<Hand>, more: Vec<Hand>) {
     for hand in more {
-        match hands.iter_mut().find(|h| h.doc == hand.doc) {
+        match hands.iter_mut().find(|h| h.work == hand.work) {
             Some(same) => same.jobs.extend(hand.jobs.into_iter().filter(|j| !same.jobs.contains(j)).collect::<Vec<_>>()),
             None => hands.push(hand),
         }
@@ -337,18 +456,59 @@ pub fn action(hands: &[Hand]) -> String {
     );
     for hand in hands {
         for line in &hand.text {
-            out.push_str(&format!("    {line}\n"));
+            out.push_str(&listed(line, 4));
+            out.push('\n');
         }
     }
     out
 }
 
+/// Whether a file is an action of the repository's own: the one it is, or one
+/// it keeps beside its workflows.
+pub fn is_action(path: &str) -> bool {
+    let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+    matches!(name, "action.yml" | "action.yaml") && (dir.is_empty() || dir.starts_with(".github/actions/"))
+}
+
+/// A composite action with a `shell:` on every script that named none, and how
+/// many those were: GitHub refuses the whole action for one. `None` when there
+/// is nothing to say.
+pub fn with_shells(action: &str) -> Option<(String, usize)> {
+    let doc = YamlLoader::load_from_str(action).ok()?.into_iter().next()?;
+    if doc["runs"]["using"].as_str() != Some("composite") {
+        return None;
+    }
+    let steps = doc["runs"]["steps"].as_vec()?;
+    let eol = if action.contains("\r\n") { "\r\n" } else { "\n" };
+    let lines: Vec<&str> = action.split_inclusive('\n').collect();
+    let list = lists(&lines).into_iter().find(|l| l.job.is_none() && l.items.len() == steps.len())?;
+    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    let mut said = 0;
+    // From the last, so that the lines above stay where they were read.
+    for (step, item) in steps.iter().zip(&list.items).rev() {
+        if step["run"].is_badvalue() || !step["shell"].is_badvalue() {
+            continue;
+        }
+        let mut text = item_text(&lines, *item, list.item_indent);
+        say_above_run(&mut text, &[format!("shell: {}", shell_for(step, None))]);
+        out.splice(item.0..item.2, text.iter().map(|l| format!("{}{eol}", listed(l, list.item_indent))));
+        said += 1;
+    }
+    (said > 0).then(|| (out.concat(), said))
+}
+
 /// The action as the repository has it, with whichever of `hands` it does not
-/// hold yet put after its own steps.
+/// hold yet put after its own steps, and a shell for each script without one.
 pub fn add_to(existing: &str, hands: &[Hand]) -> String {
     let doc = YamlLoader::load_from_str(existing).ok().and_then(|d| d.into_iter().next());
-    let held: Vec<Yaml> = doc.as_ref().and_then(|d| d["runs"]["steps"].as_vec().cloned()).unwrap_or_default();
-    let missing: Vec<&Hand> = hands.iter().filter(|h| !held.contains(&h.doc)).collect();
+    let held: Vec<Work> = doc
+        .as_ref()
+        .and_then(|d| d["runs"]["steps"].as_vec())
+        .map(|steps| steps.iter().map(work).collect())
+        .unwrap_or_default();
+    let shelled = with_shells(existing).map(|(text, _)| text);
+    let existing = shelled.as_deref().unwrap_or(existing);
+    let missing: Vec<&Hand> = hands.iter().filter(|h| !held.contains(&h.work)).collect();
     if missing.is_empty() {
         return existing.to_string();
     }
@@ -363,7 +523,8 @@ pub fn add_to(existing: &str, hands: &[Hand]) -> String {
     }
     for hand in missing {
         for line in &hand.text {
-            out.push_str(&format!("{}{line}\n", " ".repeat(list.item_indent)));
+            out.push_str(&listed(line, list.item_indent));
+            out.push('\n');
         }
     }
     out.push_str(&lines[list.end..].concat());
@@ -465,6 +626,130 @@ jobs:
         assert_eq!(steps[0]["with"]["repo-token"].as_str(), Some("${{ github.token }}"));
         assert!(action.contains("    # The proto crate compiles"), "{action}");
         assert_eq!(steps[1]["run"].as_str(), Some("sudo apt-get install -y nasm"));
+        assert!(with_shells(&action).is_none(), "every script names its shell:\n{action}");
+    }
+
+    /// nitid's case: one job for three systems and one for Linux, each with
+    /// its own words for the same packages, and NASM beside them. GitHub
+    /// refused the action, and the packages were in it twice.
+    #[test]
+    fn a_step_that_moves_says_what_an_action_s_step_has_to() {
+        let hook = "      - if: hashFiles('.github/actions/prepare/action.yml') != ''\n        uses: ./.github/actions/prepare\n";
+        let ci = format!(
+            "jobs:
+  check:
+    runs-on: ${{{{ matrix.os }}}}
+    steps:
+      - name: Install Linux build deps (winit/wgpu)
+        if: runner.os == 'Linux'
+        # A broken index of somebody else's stops no build.
+        run: |
+          sudo apt-get update || echo carrying on
+          sudo apt-get install -y libxkbcommon-dev
+
+      - name: Install NASM (rav1d, for AVIF)
+        uses: ilammy/setup-nasm@v1
+{hook}      - run: cargo test
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Linux build deps
+        run: |
+          sudo apt-get update || echo carrying on
+          sudo apt-get install -y libxkbcommon-dev
+{hook}  windows:
+    runs-on: windows-latest
+    steps:
+      - run: choco install ninja
+{hook}  named:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - run: winget install meson
+{hook}"
+        );
+        let (_, hands) = take_out(&ci, &hooked(&ci), &standard()).unwrap();
+        let action = action(&hands);
+        let steps = "  steps:
+    - name: Install Linux build deps (winit/wgpu)
+      if: runner.os == 'Linux'
+      # A broken index of somebody else's stops no build.
+      shell: bash
+      run: |
+        sudo apt-get update || echo carrying on
+        sudo apt-get install -y libxkbcommon-dev
+
+    - name: Install NASM (rav1d, for AVIF)
+      uses: ilammy/setup-nasm@v1
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: choco install ninja
+    - if: runner.os == 'Windows'
+      shell: cmd
+      run: winget install meson
+";
+        assert!(action.ends_with(steps), "{action}");
+        assert_eq!(hands[0].jobs, ["check", "msrv"], "said once for both");
+    }
+
+    /// What an earlier lyrn wrote is put right, and what it holds is known for
+    /// what it is.
+    #[test]
+    fn a_script_without_a_shell_gets_one() {
+        let written = "name: Prepare
+runs:
+  using: composite
+  steps:
+    # NASM, for the kernels.
+    - name: Install NASM
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get install -y nasm
+
+        nasm --version
+    - uses: some/setup@v1
+    - run: choco install nasm
+      shell: pwsh
+    - run: echo ready
+";
+        let (right, said) = with_shells(written).unwrap();
+        assert_eq!(said, 2);
+        assert_eq!(
+            right,
+            written
+                .replace("      run: |\n", "      shell: bash\n      run: |\n")
+                .replace("    - run: echo ready\n", "    - shell: bash\n      run: echo ready\n")
+        );
+        assert!(with_shells(&right).is_none());
+        let crlf = written.replace('\n', "\r\n");
+        assert_eq!(with_shells(&crlf).unwrap().0, right.replace('\n', "\r\n"));
+        // An action that runs a program of its own has no steps to shell.
+        assert!(with_shells("runs:\n  using: node24\n  main: index.js\n").is_none());
+
+        let ci = "jobs:
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sudo apt-get install -y nasm
+
+          nasm --version
+      - uses: ./.github/actions/prepare
+";
+        let (_, hands) = take_out(ci, &hooked(ci), &standard()).unwrap();
+        assert_eq!(add_to(written, &hands), right, "held already, and shelled");
+    }
+
+    #[test]
+    fn an_action_is_known_by_its_place() {
+        for path in ["action.yml", ".github/actions/prepare/action.yml", ".github/actions/deep/er/action.yaml"] {
+            assert!(is_action(path), "{path}");
+        }
+        for path in [".github/workflows/action.yml", "docs/action.yml", ".github/actions/prepare/index.js"] {
+            assert!(!is_action(path), "{path}");
+        }
     }
 
     #[test]
@@ -476,7 +761,7 @@ jobs:
         assert!(added.starts_with(existing), "{added}");
         assert_eq!(added.matches("setup-protoc").count(), 1, "{added}");
         assert!(
-            added.ends_with("    - name: Install NASM\n      run: sudo apt-get install -y nasm\n"),
+            added.ends_with("    - name: Install NASM\n      if: runner.os == 'Linux'\n      shell: bash\n      run: sudo apt-get install -y nasm\n"),
             "{added}"
         );
         assert_eq!(add_to(&added, &hands), added, "nothing twice");
@@ -489,6 +774,13 @@ jobs:
         let (kept, hands) = take_out(&secret, &hooked(&secret), &standard()).unwrap();
         assert_eq!(hands.len(), 1);
         assert!(kept.contains("secrets.PROTOC_TOKEN"), "{kept}");
+        // Nor a variable, nor a limit of time, which no step of an action has.
+        for alone in ["        env:\n          MIRROR: ${{ vars.MIRROR }}\n", "        timeout-minutes: 5\n"] {
+            let ci = CI.replace("      - name: Install NASM\n", &format!("      - name: Install NASM\n{alone}"));
+            let (kept, hands) = take_out(&ci, &hooked(&ci), &standard()).unwrap();
+            assert_eq!(hands.len(), 1, "{alone}");
+            assert!(kept.contains("apt-get install -y nasm"), "{kept}");
+        }
         assert!(take_out(CI, &|_| false, &standard()).is_none());
         // The standard's own actions and scripts are no hand's work.
         let mut all = standard();

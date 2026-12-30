@@ -137,7 +137,8 @@ or the action's defaults, `github.action_path` and `GITHUB_ACTION_PATH` set,
 and a `steps` context of its own. What it writes to `$GITHUB_ENV` and
 `$GITHUB_PATH` stays for the steps after it, and its `outputs` are the step's.
 A step inside it is read, refused or run by the same rules as a job's own; one
-that fails fails the step that used the action. An action that runs node or a
+that fails fails the step that used the action. A script that names no `shell:`
+fails it before any of it runs: GitHub refuses the whole action. An action that runs node or a
 container is only GitHub's. The standard's hook,
 `uses: ./.github/actions/prepare`, is such an action - see
 [what the standard puts in](/concepts/what-the-standard-puts-in/).

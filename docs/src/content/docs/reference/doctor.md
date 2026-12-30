@@ -117,8 +117,16 @@ install of its own, warns: the preparation is said once, in
 `.github/actions/prepare/action.yml`, and the copy in the job is a line the
 standard's next change collides with. `--fix` takes the steps out of every job
 and puts them in the action, the job's `secrets.GITHUB_TOKEN` as the action
-reads it, `github.token`. A step needing a secret of the repository's own stays
-where it is: an action reads no secrets.
+reads it, `github.token`. A script is told its shell on the way, and a package
+install the system it is for: a job has both from where it runs, an action from
+nowhere. Copies that do the same under other names are one step. A step needing
+a secret or a variable of the repository's own, or a time limit, stays where it
+is: a step of an action has none of them.
+
+A composite action of the repository's own - `action.yml`, or one under
+`.github/actions/` - with a script that names no `shell:` fails: GitHub refuses
+the whole file for it, and every job that takes the action is red before its
+first command. `--fix` names the shell.
 
 The `check` job of `.github/workflows/shopfronts.yml` builds the program on the
 system it goes out for, by release.toml's `[page] assets`. A program released

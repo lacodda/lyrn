@@ -58,6 +58,9 @@ pub fn check(repo: &Repo) -> Outcome {
         );
     }
 
+    // Before the steps that move into one: what they are added to is right by
+    // then, and `--fix` writes a file's last repair last.
+    findings.extend(actions_without_a_shell(repo));
     findings.extend(prepared_by_hand(repo));
     findings.extend(shopfronts_runner(repo));
 
@@ -136,6 +139,27 @@ pub fn check(repo: &Repo) -> Outcome {
     };
     findings.push(Finding::fail(what).fix("`lyrn adopt` adds exactly these and touches nothing that is there"));
     Outcome::Found(findings)
+}
+
+/// A composite action of the repository's own with a script that names no
+/// shell. A job has one for such a step, an action has not: GitHub refuses the
+/// whole file, and every job that takes it is red before its first command.
+fn actions_without_a_shell(repo: &Repo) -> Vec<Finding> {
+    repo.files
+        .iter()
+        .filter(|file| prepare::is_action(file))
+        .filter_map(|file| {
+            let (right, scripts) = prepare::with_shells(&repo.read_text(file)?)?;
+            Some(
+                Finding::fail(format!(
+                    "{file} has {} with no `shell:`: GitHub refuses the whole action, and every job that takes it",
+                    plural(scripts, "script", "scripts")
+                ))
+                .fix("a step of an action has no shell of its own: say `shell: bash` above each `run:`")
+                .repair(Repair::new(file.clone(), right, "names the shell of every script")),
+            )
+        })
+        .collect()
 }
 
 /// Steps a job prepares its build with by hand, beside the hook that would
@@ -375,6 +399,22 @@ mod tests {
         );
         let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), (".github/workflows/ci.yml", &unhooked)]);
         assert!(prepared_by_hand(&repo).is_empty());
+    }
+
+    /// The action lyrn 2.28.0 wrote: refused by GitHub, and right after `--fix`.
+    #[test]
+    fn an_action_s_script_names_its_shell() {
+        const ACTION: &str = "name: Prepare\nruns:\n  using: composite\n  steps:\n    - name: Install NASM\n      run: sudo apt-get install -y nasm\n";
+        let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), (prepare::ACTION, ACTION), ("action.yaml", ACTION)]);
+        let found = actions_without_a_shell(&repo);
+        assert_eq!(found.len(), 2, "{found:?}");
+        let ours = found.iter().find(|f| f.what.starts_with(prepare::ACTION)).unwrap();
+        assert_eq!(ours.level, super::super::Level::Fail);
+        assert!(ours.what.contains("1 script with no `shell:`"), "{}", ours.what);
+        let right = String::from_utf8_lossy(&ours.repair.as_ref().unwrap().contents).into_owned();
+        assert!(right.contains("      shell: bash\n      run: sudo"), "{right}");
+        let (_dir, repo) = repo_with(&[("lyrn.toml", CHOSEN), (prepare::ACTION, &right)]);
+        assert!(actions_without_a_shell(&repo).is_empty());
     }
 
     const SHOPFRONTS: &str = "jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: curl -fsSL https://x/tools/install.sh | sh\n      - shell: pwsh\n        run: irm https://x/tools/install.ps1 | iex\n";

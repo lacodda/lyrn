@@ -861,6 +861,13 @@ fn local_action(at: &At, step: &Step, uses: &str, scope: &Scope, state: &mut Sta
         Some(other) => return Outcome::Skip(format!("a `{other}` action, which only GitHub runs")),
         None => return fail(format!("{uses}/action.yml says nothing under `runs.using`")),
     }
+    // GitHub reads the whole file before it runs any of it.
+    if let Some(step) = definition.steps().iter().find(|s| s.run.is_some() && s.doc["shell"].is_badvalue()) {
+        return fail(format!(
+            "`{}` in {uses} names no `shell:`, and GitHub refuses the whole action for it",
+            step.title()
+        ));
+    }
     if depth >= DEEPEST {
         return fail(format!("{uses} is {DEEPEST} actions deep - an action that calls itself"));
     }

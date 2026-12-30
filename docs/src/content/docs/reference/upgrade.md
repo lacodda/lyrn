@@ -79,8 +79,11 @@ build by hand on that very spot: protoc, NASM, a package install. Merged as it
 is, that is the same lines changed on both sides in every job. So before the
 merge those steps leave the jobs for `.github/actions/prepare/action.yml`, said
 once however many jobs had them, and the merge meets nothing but the standard's
-lines; the step list names them. A step that needs a secret of the
-repository's own stays in its job, since an action reads no secrets. A
+lines; the step list names them. On the way a script gets the `shell:` a step
+of an action has to name, and a package install the `if: runner.os` of its
+system, since the action runs in every job that builds. A step that needs a
+secret or a variable of the repository's own, or a time limit, stays in its
+job: a step of an action has none of them. A
 release.yml the standard does not merge keeps its own until a person moves it.
 
 The shopfronts' `check` job comes out running where the program goes out - on
