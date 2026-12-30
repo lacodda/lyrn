@@ -248,15 +248,10 @@ fn every_release_page_ends_with_the_checklist() {
     }
 }
 
-/// The engine holds every target an installer asks for to the files the
-/// release page will carry, and `lyrn check` reports it: kasl's installer
-/// once asked for archives no release had ever built.
-#[test]
-fn the_installers_ask_for_what_the_release_page_carries() {
-    let (_dir, root) = generate("cli", &[]);
-    commit(&root);
-    // `commands` reads the program's `--help`: a stand-in, newer than the
-    // sources, spares the check a build. What it says is not looked at here.
+/// What `lyrn check` says of the repository, without the build `commands`
+/// reads the program's `--help` from: a stand-in newer than the sources
+/// spares it. What the program says is not looked at here.
+fn run(root: &Path) -> String {
     let program = root.join("target/debug").join(format!("demo-tool{}", std::env::consts::EXE_SUFFIX));
     fs::create_dir_all(program.parent().unwrap()).unwrap();
     fs::copy(env!("CARGO_BIN_EXE_lyrn"), &program).unwrap();
@@ -266,10 +261,17 @@ fn the_installers_ask_for_what_the_release_page_carries() {
         .unwrap()
         .set_modified(std::time::SystemTime::now())
         .unwrap();
-    let run = |root: &Path| {
-        let out = common::lyrn().arg("check").arg(root).env_remove("CARGO_TARGET_DIR").output().unwrap();
-        String::from_utf8(out.stdout).unwrap()
-    };
+    let out = common::lyrn().arg("check").arg(root).env_remove("CARGO_TARGET_DIR").output().unwrap();
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// The engine holds every target an installer asks for to the files the
+/// release page will carry, and `lyrn check` reports it: kasl's installer
+/// once asked for archives no release had ever built.
+#[test]
+fn the_installers_ask_for_what_the_release_page_carries() {
+    let (_dir, root) = generate("cli", &[]);
+    commit(&root);
     let report = run(&root);
     let installers = report.lines().find(|l| l.contains(" installers ")).unwrap_or_else(|| panic!("{report}"));
     assert!(
@@ -281,12 +283,12 @@ fn the_installers_ask_for_what_the_release_page_carries() {
     let sh = fs::read_to_string(root.join("tools/install.sh")).unwrap();
     fs::write(
         root.join("tools/install.sh"),
-        sh.replace("x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"),
+        sh.replace("x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu"),
     )
     .unwrap();
     let report = run(&root);
     assert!(report.contains("✗ installers"), "{report}");
-    assert!(report.contains("asks for x86_64-unknown-linux-musl"), "{report}");
+    assert!(report.contains("asks for x86_64-unknown-linux-gnu"), "{report}");
 }
 
 /// A program released for Windows alone is asked for no install.sh: nitid
@@ -299,7 +301,7 @@ fn a_program_for_windows_alone_needs_no_install_sh() {
     let release = fs::read_to_string(root.join("release.toml")).unwrap();
     let windows_only: String = release
         .lines()
-        .filter(|l| !l.contains("-unknown-linux-gnu.tar.gz") && !l.contains("-apple-darwin.tar.gz"))
+        .filter(|l| !l.contains("-unknown-linux-musl.tar.gz") && !l.contains("-apple-darwin.tar.gz"))
         .map(|l| format!("{l}\n"))
         .collect();
     assert_ne!(windows_only, release, "the page lists archives for other systems to take out");
@@ -320,10 +322,6 @@ fn a_program_for_windows_alone_needs_no_install_sh() {
         .unwrap()
         .set_modified(std::time::SystemTime::now())
         .unwrap();
-    let run = |root: &Path| {
-        let out = common::lyrn().arg("check").arg(root).env_remove("CARGO_TARGET_DIR").output().unwrap();
-        String::from_utf8(out.stdout).unwrap()
-    };
     let report = run(&root);
     assert!(report.lines().any(|l| l.starts_with("✓ installers ")), "{report}");
     assert!(!report.contains("names no target"), "{report}");

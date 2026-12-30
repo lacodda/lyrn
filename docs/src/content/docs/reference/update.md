@@ -14,7 +14,7 @@ moves this lyrn on to it in the way that was used to install it.
 ```console
 $ lyrn update
 lyrn 2.27.0 is out; this is 2.26.0, in /home/me/.local/bin.
-Downloading https://github.com/lacodda/lyrn/releases/download/v2.27.0/lyrn-v2.27.0-x86_64-unknown-linux-gnu.tar.gz
+Downloading https://github.com/lacodda/lyrn/releases/download/v2.27.0/lyrn-v2.27.0-x86_64-unknown-linux-musl.tar.gz
 Installed lyrn v2.27.0 to /home/me/.local/bin/lyrn
 Updated lyrn 2.26.0 to 2.27.0, in /home/me/.local/bin.
 ```

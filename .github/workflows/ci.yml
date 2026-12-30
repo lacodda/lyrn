@@ -36,6 +36,29 @@ jobs:
       - name: Build
         run: cargo build --release
 
+  # The archive for Linux is linked statically and asks for a kernel alone.
+  # Built as release.yml builds it, and started where the C library is older
+  # than the runner's and where there is none of glibc's.
+  linux:
+    name: linux (static)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Take the C compiler for a static build
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: cargo build --release --target x86_64-unknown-linux-musl
+      - name: Start it on other Linuxes
+        run: |
+          for image in ubuntu:22.04 debian:12 fedora:latest alpine:latest; do
+            echo "$image"
+            docker run --rm -v "$PWD/target/x86_64-unknown-linux-musl/release:/built:ro" "$image" /built/lyrn --version
+          done
+
   # rust-version is a promise to anyone running `cargo install`. Without a job
   # that actually builds on it, the number silently rots the first time a new
   # API is used — so read it from the manifest and hold it to it.
@@ -123,9 +146,6 @@ jobs:
         addons: ['', 'keyring', 'self-update', 'keyring,self-update']
     steps:
       - uses: actions/checkout@v7
-      - name: Install Linux build deps (keyring secret-service)
-        if: runner.os == 'Linux' && contains(matrix.addons, 'keyring')
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -146,6 +166,18 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+      # The archive its release packs for Linux, started where glibc is older
+      # than the runner's and where there is none: every add-on links into it.
+      - name: Start its release build on other Linuxes
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}/demo-tool
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --target x86_64-unknown-linux-musl
+          for image in ubuntu:22.04 alpine:latest; do
+            docker run --rm -v "$PWD/target/x86_64-unknown-linux-musl/release:/built:ro" "$image" /built/demo-tool --version
+          done
 
   # The desktop form pulls the whole webview stack, so it runs on Linux only
   # and stops short of bundling an installer: what is being checked is that
@@ -352,9 +384,6 @@ jobs:
         addons: ['', 'keyring,self-update']
     steps:
       - uses: actions/checkout@v7
-      - name: Install Linux build deps (keyring secret-service)
-        if: runner.os == 'Linux' && contains(matrix.addons, 'keyring')
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -928,6 +957,7 @@ jobs:
     if: always()
     needs:
       - check
+      - linux
       - msrv
       - template
       - template-cli

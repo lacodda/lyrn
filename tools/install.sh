@@ -6,7 +6,7 @@ set -eu
 REPO="lacodda/lyrn"
 
 case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) TARGET="x86_64-unknown-linux-gnu" ;;
+    Linux-x86_64) TARGET="x86_64-unknown-linux-musl" ;;
     Darwin-arm64) TARGET="aarch64-apple-darwin" ;;
     # Git Bash, MSYS2 and Cygwin run this script happily on Windows, where it
     # has no business being: the Windows build is installed by install.ps1.

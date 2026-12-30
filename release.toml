@@ -60,7 +60,7 @@ wraps = "lyrn"
 [page]
 assets = [
     "lyrn-{tag}-x86_64-pc-windows-msvc.zip",
-    "lyrn-{tag}-x86_64-unknown-linux-gnu.tar.gz",
+    "lyrn-{tag}-x86_64-unknown-linux-musl.tar.gz",
     "lyrn-{tag}-aarch64-apple-darwin.tar.gz",
 ]
 

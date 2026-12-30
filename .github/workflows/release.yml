@@ -27,7 +27,9 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+            # Linked statically: built against this runner's C library, it
+            # did not start on Ubuntu 22.04, Debian 12 or Alpine.
+            target: x86_64-unknown-linux-musl
           - os: macos-latest
             target: aarch64-apple-darwin
     steps:
@@ -36,6 +38,9 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+      - name: Take the C compiler for a static build
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Build
         run: cargo build --release --target ${{ matrix.target }}
       - name: Package (Windows)

@@ -14,7 +14,7 @@ const TAG = (pkg.lyrn && pkg.lyrn.binary) || `v${pkg.version}`;
 
 const TARGETS = {
   "win32-x64": ["x86_64-pc-windows-msvc", "zip"],
-  "linux-x64": ["x86_64-unknown-linux-gnu", "tar.gz"],
+  "linux-x64": ["x86_64-unknown-linux-musl", "tar.gz"],
   "darwin-arm64": ["aarch64-apple-darwin", "tar.gz"],
 };
 
