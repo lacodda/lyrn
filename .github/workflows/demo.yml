@@ -44,7 +44,7 @@ jobs:
         with:
           version: 10
       # The publish ends once npm took the package, and the registry can take
-      # a minute more to hand that version out (v2.28.1's demo asked 14 s after
+      # a minute more to hand that version out (v2.29.0's demo asked 14 s after
       # and was told there is none): wait for it, then install.
       - name: Install the release's lyrn
         run: |

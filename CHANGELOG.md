@@ -8,6 +8,41 @@ last release, which follow [Conventional Commits](https://www.conventionalcommit
 $ git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
 ```
 
+## 🎉 [2.29.0] - 2027-01-01
+
+### ✨ Features
+
+- Two channels for self-update
+- Open on the product instead of a blank window
+- Put a release out in one pass of ci.yml
+- Send each version of a program to winget
+- Look at next, at macOS and at how a run starts again
+- Hold the files of a one-pass release to each other
+- Plan a matrix that an earlier job hands on
+
+### 📐 Standard
+
+- Freeze 2027.1, which goes out next
+- Take the line's standard 2027.1
+
+### 📖 Documentation
+
+- Keep example versions out of the release's way
+- Show the files the forms write now
+
+### 🛟 Miscellaneous Tasks
+
+- Release lyrn in one pass, as its forms do
+
+### 🛠️ Bug Fixes
+
+- Say git rm where a file of the old release goes
+
+### 🧪 Testing
+
+- Ask which runner a job wants, not where it runs
+- Look for an expression ci.yml still has
+
 ## 🎉 [2.28.1] - 2026-12-30
 
 ### Build
