@@ -310,6 +310,56 @@ fn every_release_page_ends_with_the_checklist() {
     }
 }
 
+/// The notes are cut out of CHANGELOG.md under the heading cliff.toml writes:
+/// the two are files of one standard, and a heading the step does not know stops
+/// a release after everything else has passed.
+#[cfg(unix)]
+#[test]
+fn the_release_notes_are_found_under_the_heading_the_changelog_gets() {
+    for (name, _dir, root) in &trees() {
+        let cliff = fs::read_to_string(root.join("cliff.toml")).unwrap();
+        let heading = cliff
+            .lines()
+            .map(str::trim)
+            .find(|line| line.starts_with("## ") && line.contains("{{ version"))
+            .unwrap_or_else(|| panic!("{name}: cliff.toml writes no heading for a version"));
+        let heading = |version: &str| {
+            let (before, rest) = heading.split_once("{{ version").unwrap();
+            format!("{before}{version}{}", rest.split_once("}}").unwrap().1)
+        };
+        let changelog = format!(
+            "# Changelog\n\n{}\n\n### Features\n\n- The next one\n\n{}\n\n### Features\n\n- This one\n\n{}\n\n- The one before\n",
+            heading("9.9.90"),
+            heading("9.9.9"),
+            heading("9.9.8")
+        );
+
+        let ci = workflow(root, "ci.yml").unwrap();
+        let publish = jobs(&ci).into_iter().find(|(id, _)| id == "publish").unwrap().1;
+        let step = publish["steps"]
+            .as_vec()
+            .unwrap()
+            .iter()
+            .find(|step| step["name"].as_str() == Some("Write the release notes"))
+            .unwrap_or_else(|| panic!("{name}: no step writes the release notes"));
+
+        let work = tempfile::tempdir().unwrap();
+        fs::write(work.path().join("CHANGELOG.md"), changelog).unwrap();
+        fs::create_dir(work.path().join(".github")).unwrap();
+        fs::write(work.path().join(".github/release-notes.md"), "### Checked live\n").unwrap();
+        let out = Command::new("bash")
+            .args(["-e", "-c", step["run"].as_str().unwrap()])
+            .current_dir(work.path())
+            .env("VERSION", "9.9.9")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        let notes = fs::read_to_string(work.path().join("release-notes.md")).unwrap();
+        assert!(notes.contains("- This one") && notes.ends_with("### Checked live\n"), "{name}: {notes}");
+        assert!(!notes.contains("The next one") && !notes.contains("The one before"), "{name}: {notes}");
+    }
+}
+
 /// What the pass packs is what release.toml says the page carries, and
 /// `lyrn check` finds the two in agreement in every form.
 #[test]

@@ -247,9 +247,9 @@ jobs:
       - name: Write the release notes
         if: steps.still.outputs.due == 'true'
         run: |
-          awk -v heading="## [$VERSION]" '
-            index($0, heading) == 1 { inside = 1; next }
-            inside && /^## \[/ { exit }
+          # Whatever the heading wears before the version, an emoji included.
+          awk -v version="[$VERSION]" '
+            /^## / { inside = index($0, version); next }
             inside { print }
           ' CHANGELOG.md > release-notes.md
           if ! grep -q '[^[:space:]]' release-notes.md; then
