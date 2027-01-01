@@ -155,7 +155,7 @@ fn the_verbatim_files_keep_their_own_syntax() {
     assert!(cliff.contains("{{"), "cliff.toml lost its Tera template");
 
     let ci = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
-    assert!(ci.contains("${{ github.workflow }}"), "the workflow lost its expressions");
+    assert!(ci.contains("${{ github.event_name }}"), "the workflow lost its expressions");
 }
 
 #[test]

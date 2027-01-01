@@ -180,7 +180,7 @@ jobs:
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
-        run: cargo test
+        run: cargo test --no-fail-fast
 
   # lyrn held to what it holds everybody else to.
   doctor:
