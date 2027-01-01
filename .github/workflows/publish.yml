@@ -1,11 +1,9 @@
 name: Publish
 
-# Triggered by the tag push directly (not the release event): releases here
-# are created by release.yml with GITHUB_TOKEN, and such events do not start
-# other workflows.
+# Started by ci.yml when it puts a release out: the tag is pushed with
+# GITHUB_TOKEN, and such a push starts no workflow by itself. By hand for a tag
+# whose packages did not make it.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
@@ -21,38 +19,29 @@ jobs:
   # that failed to build should reach no registry at all. Every job below
   # needs this one.
   release:
-    name: Wait for the release
+    name: The release is out
     runs-on: ubuntu-latest
     permissions:
-      actions: read
       contents: read
-    timeout-minutes: 90
     steps:
-      - name: Wait for release.yml on the tag's commit
+      # ci.yml starts this and puts the page out right after.
+      - name: Wait for its page
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag }}
         run: |
-          set -euo pipefail
-          sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
-          started=$(date +%s)
-          while :; do
-            run=$(gh run list --workflow release.yml --commit "$sha" --limit 1 \
-              --json status,conclusion,url --jq '.[0] // {} | "\(.status // "none") \(.conclusion // "none") \(.url // "-")"')
-            read -r status conclusion url <<< "$run"
-            case "$status/$conclusion" in
-              completed/success) echo "release.yml put $TAG out: $url"; exit 0 ;;
-              completed/*) echo "release.yml ended '$conclusion' for $TAG: $url" >&2; exit 1 ;;
-              none/*)
-                if [ $(( $(date +%s) - started )) -gt 600 ]; then
-                  echo "release.yml has not started for $TAG in ten minutes" >&2
-                  exit 1
-                fi
-                ;;
-            esac
-            sleep 30
+          for attempt in $(seq 40); do
+            draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || true)"
+            if [ "$draft" = false ]; then
+              echo "$TAG is out"
+              exit 0
+            fi
+            sleep 15
           done
+          echo "$TAG has no release page, or it is still a draft: ci.yml puts it out" >&2
+          exit 1
+
   crates-io:
     needs: release
     runs-on: ubuntu-latest
@@ -62,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
       # A version can only be published once, and a re-run - after a manual
       # bootstrap, or a tag pushed twice - would otherwise fail on the
@@ -97,7 +86,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ inputs.tag }}
       # npm >= 11.5.1 exchanges the OIDC token itself (trusted publishing);
       # provenance is attached automatically.
       - uses: actions/setup-node@v7
@@ -132,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ inputs.tag }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -194,5 +183,5 @@ jobs:
         with:
           identifier: lacodda.lyrn
           installers-regex: 'x86_64-pc-windows-msvc\.zip$'
-          release-tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          release-tag: ${{ inputs.tag }}
           token: ${{ secrets.WINGET_TOKEN }}

@@ -1,0 +1,14 @@
+name: Take lyrn
+description: The program as the build job made it, where `cargo build --release` would leave it
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: lyrn-${{ runner.os }}
+        path: target/release
+    # An artifact does not carry the permission to run.
+    - shell: bash
+      run: |
+        chmod +x target/release/lyrn*
+        ./target/release/lyrn --version

@@ -2,22 +2,170 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # `next` holds the next major version, and its early builds go out from it.
+    branches: [main, next]
     paths-ignore: ['docs/**']
   pull_request:
     paths-ignore: ['docs/**']
+  # Once a day, macOS with it.
+  schedule:
+    - cron: '17 6 * * *'
+  # A run GitHub lost cannot be started again; this starts another on the same
+  # commit.
+  workflow_dispatch:
+
+# A pull request is checked as it is now. A commit on a branch is checked to the
+# end whatever comes after it: it may be a release, and one cut short looks like
+# a branch nobody checked.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
+# One pass from a release commit to the release: the commit that carries a new
+# number is checked here, and when all of it is green the last job tags it and
+# puts the release out. Any other commit is only checked.
 jobs:
-  check:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+      version: ${{ steps.due.outputs.version }}
+      tag: ${{ steps.due.outputs.tag }}
+      early: ${{ steps.due.outputs.early }}
+      # GitHub has few machines with macOS, and a push has waited an hour for
+      # one: they take a release, the daily run and whoever asks by hand. An
+      # early build is not made for them.
+      os: >-
+        ${{ (steps.due.outputs.due == 'true' && steps.due.outputs.early != 'true'
+        || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+        || '["ubuntu-latest", "windows-latest"]' }}
+      # What the forms' own jobs run on: not even a release waits for macOS there.
+      # What a form writes is the same whoever builds it, and the daily run
+      # shows the day its projects stop building on a Mac.
+      forms: >-
+        ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+        || '["ubuntu-latest", "windows-latest"]' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Back past the last release commit, which says whose number it is.
+          fetch-depth: 100
+      - uses: lacodda/furca@v0.22.0
+      # A number no tag has, a release commit that says it, and nothing of the
+      # next version since: so a fix pushed over a red release goes out under
+      # the same number, and work on what comes next never does.
+      - name: Is a release due
+        id: due
+        run: furca release due
+
+  # The program every job below runs, and the one that goes out: built once on
+  # each system, the way a release builds it.
+  build:
+    name: build on ${{ matrix.os }}
+    needs: plan
+    # GitHub's arm64 machines have a queue that a release has stood in for half
+    # an hour, and its Intel ones are free: a release takes one of those, which
+    # builds for arm64 as well, and a run started again takes the other kind.
+    # The daily run is on arm64, which is what the archive is for.
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest' && needs.plan.outputs.due == 'true'
+      && contains(fromJSON('["1", "3", "5"]'), github.run_attempt) && 'macos-26-intel' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
+    env:
+      TARGET: >-
+        ${{ matrix.os == 'ubuntu-latest' && 'x86_64-unknown-linux-musl'
+        || matrix.os == 'windows-latest' && 'x86_64-pc-windows-msvc' || 'aarch64-apple-darwin' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.TARGET }}
+      - uses: Swatinem/rust-cache@v2
+      # Linked statically: built against this runner's C library, it did not
+      # start on Ubuntu 22.04, Debian 12 or Alpine.
+      - name: Take the C compiler for a static build
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        shell: bash
+        run: |
+          cargo build --release --target "$TARGET"
+          mkdir built
+          cp "target/$TARGET/release/lyrn"* built/
+          rm -f built/*.d built/*.pdb
+          ls -l built
+      - name: Start it on other Linuxes
+        if: runner.os == 'Linux'
+        run: |
+          file built/lyrn | grep -E 'static(ally|-pie) linked'
+          for image in ubuntu:22.04 debian:12 fedora:latest alpine:latest; do
+            echo "$image"
+            docker run --rm -v "$PWD/built:/built:ro" "$image" /built/lyrn --version
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lyrn-${{ runner.os }}
+          path: built
+          if-no-files-found: error
+          retention-days: 1
+      - name: Pack the archive
+        if: needs.plan.outputs.due == 'true'
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          name="lyrn-$TAG-$TARGET"
+          mkdir -p "$name" archives
+          cp built/* LICENSE README.md "$name"
+          # The binary carries Cascadia Code to draw the mark with; the OFL
+          # asks that its licence travel with every copy.
+          cp src/mark/font/LICENSE "$name/LICENSE-CascadiaCode"
+          case "$RUNNER_OS" in
+            Windows)
+              7z a -tzip "archives/$name.zip" "$name" > /dev/null
+              ;;
+            macOS)
+              test "$(lipo -archs built/lyrn)" = arm64
+              # An arm64 program with no signature does not start at all.
+              codesign --verify built/lyrn
+              tar czf "archives/$name.tar.gz" "$name"
+              ;;
+            *)
+              tar czf "archives/$name.tar.gz" "$name"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        if: needs.plan.outputs.due == 'true'
+        with:
+          name: page-${{ matrix.os }}
+          path: archives
+          if-no-files-found: error
+          retention-days: 7
+          # The archives are compressed already.
+          compression-level: 0
+
+  check:
+    name: ${{ matrix.os }}
+    needs: plan
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest' && needs.plan.outputs.due == 'true'
+      && contains(fromJSON('["1", "3", "5"]'), github.run_attempt) && 'macos-26-intel' || matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -33,31 +181,20 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
-      - name: Build
-        run: cargo build --release
 
-  # The archive for Linux is linked statically and asks for a kernel alone.
-  # Built as release.yml builds it, and started where the C library is older
-  # than the runner's and where there is none of glibc's.
-  linux:
-    name: linux (static)
+  # lyrn held to what it holds everybody else to.
+  doctor:
+    name: doctor
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
-      - name: Take the C compiler for a static build
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - name: Build
-        run: cargo build --release --target x86_64-unknown-linux-musl
-      - name: Start it on other Linuxes
-        run: |
-          for image in ubuntu:22.04 debian:12 fedora:latest alpine:latest; do
-            echo "$image"
-            docker run --rm -v "$PWD/target/x86_64-unknown-linux-musl/release:/built:ro" "$image" /built/lyrn --version
-          done
+          # The authors rule reads the whole history.
+          fetch-depth: 0
+      - uses: ./.github/actions/lyrn
+      - name: lyrn doctor, on lyrn
+        run: ./target/release/lyrn doctor
 
   # rust-version is a promise to anyone running `cargo install`. Without a job
   # that actually builds on it, the number silently rots the first time a new
@@ -88,11 +225,12 @@ jobs:
   # tree snapshots and the rendering tests.
   template:
     name: template spa (${{ matrix.addons || 'none' }}) on ${{ matrix.os }}
+    needs: [plan, build]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.forms) }}
         addons: ['', 'router,tanstack-query,auth,pwa']
         include:
           - { os: ubuntu-latest, addons: router }
@@ -104,8 +242,6 @@ jobs:
           - { os: ubuntu-latest, addons: 'auth,block:list-detail,block:settings,block:login,block:empty-dashboard,block:reader' }
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v6
         with:
           version: 10
@@ -113,8 +249,7 @@ jobs:
         with:
           node-version: 22
           check-latest: true
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a project
         shell: bash
         run: |
@@ -138,11 +273,12 @@ jobs:
   # only exists once a particular combination is produced.
   template-cli:
     name: template cli (${{ matrix.addons || 'none' }}) on ${{ matrix.os }}
+    needs: [plan, build]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.forms) }}
         addons: ['', 'keyring', 'self-update', 'keyring,self-update']
     steps:
       - uses: actions/checkout@v7
@@ -150,8 +286,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a project
         shell: bash
         run: |
@@ -184,6 +319,7 @@ jobs:
   # the generated project holds together, not that Tauri can package.
   template-desktop:
     name: template desktop (${{ matrix.addons || 'none' }})
+    needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -206,8 +342,7 @@ jobs:
         with:
           node-version: 22
           check-latest: true
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a project
         shell: bash
         run: |
@@ -237,6 +372,7 @@ jobs:
   # project compiles.
   template-service:
     name: template service (${{ matrix.addons || 'none' }})
+    needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -262,8 +398,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a project
         shell: bash
         run: |
@@ -308,6 +443,7 @@ jobs:
   # stand builds its image on.
   template-service-stand:
     name: template service stand (spa,demo) on ${{ matrix.os }}
+    needs: build
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -324,7 +460,10 @@ jobs:
         with:
           node-version: 22
           check-latest: true
-      - name: Build lyrn
+      - uses: ./.github/actions/lyrn
+        if: matrix.os == 'ubuntu-latest'
+      - name: Build lyrn, where no build of it goes out
+        if: matrix.os != 'ubuntu-latest'
         run: cargo build --release
       - name: Generate a project
         run: ./target/release/lyrn new demo-svc --form service --with spa,demo --yes --no-hooks --repo owner/demo-svc --path "$RUNNER_TEMP/demo-svc"
@@ -376,11 +515,12 @@ jobs:
   # exclude that leaves the published crate unbuildable.
   template-workspace:
     name: template workspace (${{ matrix.addons || 'none' }}) on ${{ matrix.os }}
+    needs: [plan, build]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.forms) }}
         addons: ['', 'keyring,self-update']
     steps:
       - uses: actions/checkout@v7
@@ -388,8 +528,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a project
         shell: bash
         run: |
@@ -417,6 +556,7 @@ jobs:
   # Only a different process, outside the workspace, finds that.
   template-mono:
     name: template mono (${{ matrix.addons || 'none' }}) on ${{ matrix.os }}
+    needs: build
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -425,8 +565,6 @@ jobs:
         addons: ['', 'stand']
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v6
         with:
           version: 10
@@ -434,8 +572,7 @@ jobs:
         with:
           node-version: 22
           check-latest: true
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a project
         shell: bash
         run: |
@@ -482,27 +619,26 @@ jobs:
   # would list and refuse.
   template-plugin:
     name: template plugin (${{ matrix.host }}${{ matrix.with && ' +' || '' }}${{ matrix.with }}) on ${{ matrix.os }}
+    needs: [plan, build]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.forms) }}
         # One host of each shape and protocol: kilna and kasl run commands,
         # sefy hands a transport a file, and kasl asks requests besides.
         host: [kilna, kasl, sefy]
-        with: ['']
-        include:
-          - { os: ubuntu-latest, host: kasl, with: source }
-          - { os: windows-latest, host: kasl, with: source }
-          - { os: macos-latest, host: kasl, with: source }
+        with: ['', source]
+        exclude:
+          - { host: kilna, with: source }
+          - { host: sefy, with: source }
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a project
         shell: bash
         run: |
@@ -579,6 +715,7 @@ jobs:
   # the desktop form is.
   template-tauri-plugin:
     name: template tauri-plugin
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -597,8 +734,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a project
         shell: bash
         run: |
@@ -649,6 +785,7 @@ jobs:
   # lockfiles and licenses, which do not change with the platform.
   template-audit:
     name: template audit (${{ matrix.form }})
+    needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -676,8 +813,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a project
         shell: bash
         run: |
@@ -707,15 +843,14 @@ jobs:
   # without a warning, and the build writes the machine-readable twins.
   template-docs:
     name: template docs on ${{ matrix.os }}
+    needs: [plan, build]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.plan.outputs.forms) }}
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v6
         with:
           version: 10
@@ -723,8 +858,7 @@ jobs:
         with:
           node-version: 22
           check-latest: true
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       - name: Generate a repository, then add docs to it
         shell: bash
         run: |
@@ -854,6 +988,7 @@ jobs:
   # that did it rather than being felt as a vague slowness months later.
   template-as-started:
     name: template ${{ matrix.form }} as started, held to its own gates
+    needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -883,8 +1018,7 @@ jobs:
         with:
           node-version: 22
           check-latest: true
-      - name: Build lyrn
-        run: cargo build --release
+      - uses: ./.github/actions/lyrn
       # The identity the first commit is made as, and the one `.mailmap`
       # names: on CI `lyrn doctor` holds the history to that file alone.
       - name: Be somebody to git
@@ -946,18 +1080,20 @@ jobs:
         run: |
           "$GITHUB_WORKSPACE/target/release/lyrn" docs check
 
-  # The one check a release tag waits for: every job above passed, or was
-  # skipped on purpose. A tag held to the jobs themselves is held to their
-  # names, and the first matrix that changed made GitHub wait for a job that no
-  # longer ran - until `lyrn repo` was run again. `needs` alone would not do: a
-  # job whose dependency failed is skipped, and a required check that was
-  # skipped counts as passed - so this one runs always, and says.
+  # The one check a release waits for: every job above passed, or was skipped on
+  # purpose. A rule held to the jobs themselves is held to their names, and the
+  # first matrix that changes makes GitHub wait for a job that no longer runs.
+  # `needs` alone would not do: a job whose dependency failed is skipped, and a
+  # required check that was skipped counts as passed - so this one runs always,
+  # and says.
   ci:
     name: ci
     if: always()
     needs:
+      - plan
+      - build
       - check
-      - linux
+      - doctor
       - msrv
       - template
       - template-cli
@@ -984,3 +1120,108 @@ jobs:
             exit 1
           fi
           echo "every job passed"
+
+  # The tag is set here and nowhere else, so it only ever names a commit this
+  # run found green.
+  publish:
+    name: publish
+    needs: [plan, ci]
+    # A fork takes the commits of this repository and not its releases.
+    if: needs.plan.outputs.due == 'true' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # To start publish.yml.
+      actions: write
+    concurrency:
+      group: publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      EARLY: ${{ needs.plan.outputs.early }}
+    steps:
+      - uses: actions/checkout@v7
+      # A fix pushed while the release commit was still being checked is a
+      # release of the same number: whichever is green first goes out. A run that
+      # stopped between the tag and the page goes on from there.
+      - name: Is it still due
+        id: still
+        run: |
+          tagged="$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)"
+          draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || true)"
+          if [ -n "$tagged" ] && { [ "$tagged" != "$GITHUB_SHA" ] || [ "$draft" = false ]; }; then
+            echo "::notice::$TAG went out from another run"
+          else
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The changelog's section for the version, as it is written there, then
+      # .github/release-notes.md: the checklist ticked once the release has been
+      # through it.
+      - name: Write the release notes
+        if: steps.still.outputs.due == 'true'
+        run: |
+          awk -v heading="## [$VERSION]" '
+            index($0, heading) == 1 { inside = 1; next }
+            inside && /^## \[/ { exit }
+            inside { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+          echo >> release-notes.md
+          cat .github/release-notes.md >> release-notes.md
+      - uses: actions/download-artifact@v8
+        if: steps.still.outputs.due == 'true'
+        with:
+          pattern: page-*
+          path: page
+          merge-multiple: true
+      # A draft until every file is on it, whole: what the page says a file is
+      # has to be what was built. A draft an earlier attempt left is not a
+      # release, and goes.
+      - name: Lay out the release page
+        if: steps.still.outputs.due == 'true'
+        run: |
+          (cd page && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          gh release delete "$TAG" --yes 2> /dev/null || true
+          gh release create "$TAG" page/* --draft --prerelease="$EARLY" --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file release-notes.md
+          (cd page && sha256sum -- *) | sort > built.txt
+          gh release view "$TAG" --json assets \
+            --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort > shown.txt
+          diff built.txt shown.txt
+      - name: Tag the commit
+        if: steps.still.outputs.due == 'true'
+        run: |
+          if [ -z "$(git ls-remote origin "refs/tags/$TAG")" ]; then
+            git -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" \
+              tag -a "$TAG" -m "$TAG"
+            git push origin "refs/tags/$TAG"
+          fi
+      # A tag pushed with the workflow's own token starts nothing, so the
+      # registries are asked for by name. They stay in a workflow of their own:
+      # each trusts publish.yml and no other file. An early build goes to none -
+      # there it would be what everybody installs.
+      - name: Send it to the registries
+        if: steps.still.outputs.due == 'true' && env.EARLY != 'true'
+        run: |
+          # The tag is seconds old, and GitHub may not know of it yet.
+          for attempt in 1 2 3 4 5; do
+            if gh workflow run publish.yml --ref "$TAG" -f tag="$TAG"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      # Last, so that a run which stopped before it can be started again. An
+      # early build is never "the latest", which is what the installers bring.
+      - name: Put the release out
+        if: steps.still.outputs.due == 'true'
+        run: |
+          if [ "$EARLY" = true ]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi
