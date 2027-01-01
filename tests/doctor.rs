@@ -427,6 +427,7 @@ fn explain_says_why_and_where_to_read_more() {
         "msrv",
         "node",
         "audit",
+        "next",
         "ai-traces",
         "authors",
         "identity",
@@ -615,6 +616,7 @@ fn many_repositories_are_a_table_and_json_is_one_document() {
             "msrv",
             "node",
             "audit",
+            "next",
             "ai-traces",
             "authors",
             "identity",
@@ -645,7 +647,7 @@ fn many_repositories_are_a_table_and_json_is_one_document() {
     assert_eq!(repositories[0]["result"], "pass");
     assert_eq!(repositories[1]["result"], "fail");
     let rules = repositories[1]["rules"].as_array().unwrap();
-    assert_eq!(rules.len(), 17);
+    assert_eq!(rules.len(), 18);
     let assets = rules.iter().find(|r| r["rule"] == "assets").unwrap();
     assert_eq!(assets["result"], "fail");
     let favicon = assets["findings"]

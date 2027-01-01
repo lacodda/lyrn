@@ -1,0 +1,15 @@
+The next major version is made beside the one people use: small fixes go to
+`main` and out, the large change goes to `next`, and early builds of it -
+2.0.0-alpha.1 - go out from there to whoever asked for them.
+
+Two things go wrong with a branch like that, both quietly. Its commits are
+checked by the ci.yml they carry, and one that starts on `main` alone never
+starts for them: the branch is red for weeks and nobody is told. And a fix
+released from `main` is on `next` only when somebody merges it, so the bug
+comes back with the next major version, in the release people were promised
+most from.
+
+The rule looks at the branch where there is one, as this clone last fetched
+it. It fails a ci.yml on `next` that a push there does not start, and warns
+about a release of `main` that `next` does not have: `git merge main`, on
+`next`, after every release.

@@ -34,7 +34,7 @@ lyrn doctor: ~/word-count, a `cli` project on standard 2026.11
       → a path from the repository's top, or `~` and `$HOME` where a home is meant; in an example, a made-up name
     why: lyrn doctor --explain private
 ✗ actions
-    ✗ actions/checkout@v4 in release.yml: the standard is on v7
+    ✗ actions/checkout@v4 in ci.yml: the standard is on v7
       → move to actions/checkout@v7, as the templates lyrn writes are
     why: lyrn doctor --explain actions
 ✗ msrv
@@ -49,6 +49,7 @@ lyrn doctor: ~/word-count, a `cli` project on standard 2026.11
     ✗ docs/pnpm-lock.yaml: no workflow audits it
       → a job running `pnpm audit` with `working-directory: docs` - the docs form's docs-audit.yml is one
     why: lyrn doctor --explain audit
+- next       no `next` branch: one line of versions
 ✓ ai-traces  no assistant files tracked or in the history, no stamps, .gitignore keeps them out
 ✗ authors
     ✗ `ada <ada@old-laptop.local>` wrote 1 commit and is neither you nor anyone .mailmap names
@@ -58,7 +59,7 @@ lyrn doctor: ~/word-count, a `cli` project on standard 2026.11
 ✓ identity   commits as `Ada Lovelace <ada@example.com>`, the global identity; the global excludes file keeps assistant files out
 ✓ line       the registry and the repository agree on its colour and documentation
 
-5 failed, 1 to look at, 9 passed, 1 not applicable; `lyrn doctor --fix` puts 2 findings right
+5 failed, 1 to look at, 9 passed, 2 not applicable; `lyrn doctor --fix` puts 2 findings right
 stack: edition 2024 · msrv 1.99 · node 22 · pnpm 10.33.0 (the standard is on 10.34.9) · actions 1 behind · updated 9 days ago, due
 ```
 
@@ -103,12 +104,28 @@ does not parse. A repository on an older
 [version of the standard](/concepts/the-standard-by-version/) than lyrn writes
 warns, with `lyrn upgrade` as the way forward.
 
-The `ci` job that ends `.github/workflows/ci.yml` is the one check a release
-tag waits for, so it has to wait for every other job of the file: one it does
-not list - a `frontend` the repository added - can be red under a release.
-Such a job fails the rule, and `--fix` lists every job under the `ci` job's
-`needs`, in the order the file has them. `lyrn upgrade` writes the list that
-way too.
+The `ci` job of `.github/workflows/ci.yml` is the one check a release waits
+for, so it has to wait for every other job of the file: one it does not list -
+a `frontend` the repository added - can be red under a release. Such a job fails
+the rule, and `--fix` lists every job under the `ci` job's `needs`, in the order
+the file has them. `lyrn upgrade` writes the list that way too. A job that waits
+for `ci` itself - the one that puts the release out - is not one to wait for.
+
+A `ci.yml` without `workflow_dispatch` fails: a run GitHub lost before it had a
+job cannot be started again, and its commit then gets a check only with another
+commit on top - on a release commit, another release. `--fix` adds it.
+
+A `ci.yml` that asks for macOS on every push warns and names the jobs. GitHub
+has few such machines, and the push waits for one. The standard's asks for macOS
+[in a release, once a day and by hand](/concepts/one-pass-release/#macos).
+
+A command-line program released for Windows - a `cli` or `workspace` whose
+`[page] assets` has a Windows archive - and sent to the registries by a
+publish.yml that never mentions winget warns. `--fix` adds the forms' `winget`
+job, which says so and passes until `WINGET_TOKEN` is set and winget-pkgs holds
+the package. A publish.yml a pushed tag still starts is told and not written
+into: the job reads the tag from the input the
+[one-pass release](/concepts/one-pass-release/) gives it.
 
 A job that takes the standard's hook - the step that runs
 `./.github/actions/prepare` - and still sets up its build by hand beside it,
@@ -302,6 +319,18 @@ of them. Lockfiles in a test's material - under `tests/`, `fixtures/`,
 `testdata/` - are left out. For a site under `docs/` that nothing audits,
 `--fix` writes the docs form's `docs-audit.yml`.
 
+### next
+
+Where the repository has a branch `next` - the
+[next major version](/concepts/one-pass-release/#the-next-major-version), made
+beside the one people use - its commits are checked and it has every release of
+`main`. The branch is read as this clone last fetched it, `origin/next` before a
+local one. A push there that starts no CI, by the `ci.yml` the branch itself
+carries, fails: GitHub runs the workflow of the commit that was pushed, so a
+file that names `main` alone leaves the branch unchecked. A release of `main`
+that is not on `next` warns, with the number of commits that would be missing
+from the next major version. A repository without the branch is not applicable.
+
 ### ai-traces
 
 No coding assistant's files or stamps. `.gitignore` keeps out every file of the
@@ -372,9 +401,9 @@ on one of them says what is off and how to put it right.
 $ lyrn doctor ../word-count ../tally
 lyrn doctor: 2 repositories
 
-            standard readme changelog mark assets turnout language private case actions msrv node audit ai-traces authors identity line
-word-count  ✓        ✓      ✓         ✓    ✓      -       ✓        ✗       ✓    ✗       ✗    !    ✗     ✓         ✗       ✓        ✓
-tally       ✓        ✓      ✓         ✓    ✓      ✓       ✓        ✓       ✓    ✓       ✓    ✓    ✓     ✓         ✓       ✓        -
+            standard readme changelog mark assets turnout language private case actions msrv node audit next ai-traces authors identity line
+word-count  ✓        ✓      ✓         ✓    ✓      -       ✓        ✗       ✓    ✗       ✗    !    ✗     -    ✓         ✗       ✓        ✓
+tally       ✓        ✓      ✓         ✓    ✓      ✓       ✓        ✓       ✓    ✓       ✓    ✓    ✓     ✓    ✓         ✓       ✓        -
 
 1 fails, 1 passes; `lyrn doctor --fix` puts 2 findings right
 `lyrn doctor <path>` says what is off in one of them, how to put it right and why

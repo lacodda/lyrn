@@ -14,11 +14,18 @@ has, and counts a file kept under another common name (LICENSE.md, ci.yaml).
 To satisfy it, run `lyrn adopt`: it adds exactly the missing files and never
 touches one that is there.
 
-The `ci` job at the end of ci.yml is the one check a release tag waits for,
+The `ci` job of ci.yml is the one check a release waits for,
 and a job it does not wait for is one a tag goes out over, red. The standard
 names the jobs it writes; a job the repository adds - a frontend, a docs
 build - has to be named too. `lyrn doctor --fix` and `lyrn upgrade` list
 every job of the file under the `ci` job's `needs`.
+
+GitHub now and then loses a run before it has a job. Started by a push alone,
+it cannot be started again, and its commit gets a check only under another
+commit - on a release commit, under another release. `workflow_dispatch` is
+the way out, and `--fix` adds it. macOS on every push is the other way to
+wait: the machines are few, and a repository of the line once stood an hour for
+each of its pushes. A release asks for them, and the daily run.
 
 A build that needs a program besides Rust - protoc, NASM - says so once, in
 .github/actions/prepare/action.yml, which the standard's hook runs right after
@@ -31,3 +38,7 @@ The shopfronts' check builds the program on the system it goes out for, by
 release.toml's `[page] assets`: a program for Windows alone was checked on
 Linux, where its codec needed NASM and the commands it listed were a build
 nobody downloads.
+
+A program sent to crates.io and npm reached winget by hand, or not at all:
+three repositories wrote the same job for it, each on its own. The cli and
+workspace forms carry it, and `--fix` adds it to a publish.yml without one.

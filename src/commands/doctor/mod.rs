@@ -27,6 +27,7 @@ mod identity;
 mod language;
 pub mod line;
 pub mod msrv;
+mod next;
 mod node;
 mod private;
 mod readme;
@@ -66,6 +67,7 @@ pub enum Rule {
     Msrv,
     Node,
     Audit,
+    Next,
     AiTraces,
     Authors,
     Identity,
@@ -89,6 +91,7 @@ impl Rule {
         Rule::Msrv,
         Rule::Node,
         Rule::Audit,
+        Rule::Next,
         Rule::AiTraces,
         Rule::Authors,
         Rule::Identity,
@@ -110,6 +113,7 @@ impl Rule {
             Rule::Msrv => "msrv",
             Rule::Node => "node",
             Rule::Audit => "audit",
+            Rule::Next => "next",
             Rule::AiTraces => "ai-traces",
             Rule::Authors => "authors",
             Rule::Identity => "identity",
@@ -133,6 +137,7 @@ impl Rule {
             Rule::Msrv => "rust-version is declared, and a CI job builds on it",
             Rule::Node => "pnpm and Node at the majors the line builds with",
             Rule::Audit => "Every lockfile in the repository is read by an audit job",
+            Rule::Next => "Where the next major version has a branch, its commits are checked and no release of main is missing there",
             Rule::AiTraces => "No coding assistant's files or stamps in the repository or its history",
             Rule::Authors => "Every author in the history is you, or someone .mailmap names",
             Rule::Identity => "This machine commits as its global identity and ignores assistant files",
@@ -156,6 +161,7 @@ impl Rule {
             Rule::Msrv => include_str!("lessons/msrv.txt"),
             Rule::Node => include_str!("lessons/node.txt"),
             Rule::Audit => include_str!("lessons/audit.txt"),
+            Rule::Next => include_str!("lessons/next.txt"),
             Rule::AiTraces => include_str!("lessons/ai-traces.txt"),
             Rule::Authors => include_str!("lessons/authors.txt"),
             Rule::Identity => include_str!("lessons/identity.txt"),
@@ -178,6 +184,7 @@ impl Rule {
             Rule::Msrv => msrv::check(repo),
             Rule::Node => node::check(repo),
             Rule::Audit => audit::check(repo),
+            Rule::Next => next::check(repo),
             Rule::AiTraces => ai::check(repo),
             Rule::Authors => authors::check(repo),
             Rule::Identity => identity::check(repo),

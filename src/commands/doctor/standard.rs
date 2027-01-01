@@ -8,11 +8,14 @@
 use std::path::Path;
 
 use super::{Finding, Outcome, Repair, Repo, plural, some_of, summary};
+use crate::commands::ci::{Os, jobs_on};
 use crate::commands::{adopt, assets};
+use crate::model::Form;
 use crate::repo::already_there;
 use crate::template::{self, Kind};
 use crate::templates::{self, dowel};
-use crate::{prepare, systems, workflows};
+use crate::workflows::{self, Workflow};
+use crate::{prepare, systems};
 
 pub fn check(repo: &Repo) -> Outcome {
     // A place `lyrn upgrade` left for a person, still waiting: the file is
@@ -58,6 +61,11 @@ pub fn check(repo: &Repo) -> Outcome {
         );
     }
 
+    if let Some(ci) = repo.workflows.iter().find(|w| w.file == summary::FILE) {
+        findings.extend(started_by_hand(ci));
+        findings.extend(macos_on_every_push(ci));
+    }
+
     // Before the steps that move into one: what they are added to is right by
     // then, and `--fix` writes a file's last repair last.
     findings.extend(actions_without_a_shell(repo));
@@ -83,6 +91,8 @@ pub fn check(repo: &Repo) -> Outcome {
     let Kind::Lyrn(native) = &template.kind else {
         unreachable!("a form's template is a lyrn template; `for_form` refuses anything else")
     };
+
+    findings.extend(no_winget(repo, form));
 
     let files = templates::standard_files(&native.files);
     let missing: Vec<String> = files
@@ -139,6 +149,75 @@ pub fn check(repo: &Repo) -> Outcome {
     };
     findings.push(Finding::fail(what).fix("`lyrn adopt` adds exactly these and touches nothing that is there"));
     Outcome::Found(findings)
+}
+
+/// Whether the CI can be started by hand. A run GitHub lost - one that ended
+/// before it had a job, as in an outage - cannot be run again, and without this
+/// its commit gets a CI only with another commit on top of it.
+fn started_by_hand(ci: &Workflow) -> Option<Finding> {
+    if ci.starts_on("workflow_dispatch") {
+        return None;
+    }
+    let finding = Finding::fail(format!(
+        "{} cannot be started by hand: a run GitHub lost leaves its commit unchecked for good",
+        ci.file
+    ))
+    .fix("add `workflow_dispatch:` under its `on:`");
+    Some(match workflows::with_dispatch(&ci.text) {
+        Some(text) => finding.repair(Repair::new(ci.file.clone(), text, "starts by hand too")),
+        None => finding,
+    })
+}
+
+/// GitHub has few machines with macOS, and a push stands in their queue.
+fn macos_on_every_push(ci: &Workflow) -> Option<Finding> {
+    let jobs: Vec<String> = jobs_on(ci, "main", Os::Mac).iter().map(|job| format!("`{job}`")).collect();
+    if jobs.is_empty() {
+        return None;
+    }
+    Some(
+        Finding::warn(format!(
+            "{} asks for macOS on every push, in {}: the machines are few, and a push waits for one",
+            ci.file,
+            jobs.join(", ")
+        ))
+        .fix("macOS in a release, once a day and by hand, as the standard's ci.yml asks for it: `lyrn upgrade` brings that one"),
+    )
+}
+
+/// A program that goes to the registries and to Windows, and not to winget,
+/// which Windows itself carries. Three projects of the line wrote this job each
+/// on its own before the forms had it.
+fn no_winget(repo: &Repo, form: Form) -> Option<Finding> {
+    if !matches!(form, Form::Cli | Form::Workspace) {
+        return None;
+    }
+    let publish = repo.workflows.iter().find(|w| w.file == ".github/workflows/publish.yml")?;
+    let config = furca_release::Config::load(&repo.root).ok()?;
+    let for_windows = config.page.as_ref()?.assets.iter().any(|a| a.contains("-pc-windows-msvc.zip"));
+    if !for_windows || publish.text.contains("winget") {
+        return None;
+    }
+    let finding = Finding::warn(format!("{} sends the program to every registry but winget", publish.file));
+    let slug = repo.facts.as_ref().ok().and_then(|_| crate::repo::origin_repo(&repo.root));
+    let (owner, _) = slug.as_deref()?.split_once('/')?;
+    // The job waits for the one that waits for the page, and reads the tag
+    // from the input: a file of an older shape has neither.
+    let fits = publish.jobs().iter().any(|job| job.id == "release") && !publish.starts_on("push");
+    Some(if fits {
+        let job = include_str!("../../templates/community/release/winget.yml.tmpl")
+            .replace("{{ owner }}", owner)
+            .replace("{{ name }}", &config.project.name);
+        finding
+            .fix("the forms' `winget` job: it passes with a notice until WINGET_TOKEN is set and winget-pkgs has the package")
+            .repair(Repair::new(
+                publish.file.clone(),
+                format!("{}\n{}", publish.text.trim_end(), job),
+                "sends each version to winget",
+            ))
+    } else {
+        finding.fix("once ci.yml releases in one pass, `lyrn doctor --fix` adds the job: https://lyrn.lacodda.com/concepts/one-pass-release/")
+    })
 }
 
 /// A composite action of the repository's own with a script that names no
@@ -304,12 +383,86 @@ mod tests {
         (dir, repo)
     }
 
+    #[test]
+    fn a_ci_nobody_can_start_by_hand_is_given_the_way() {
+        let file = ".github/workflows/ci.yml";
+        let jobs = "jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n";
+        for (on, right) in [
+            (
+                "on:\n  push:\n    branches: [main]\n  # Every request.\n  pull_request:\n    paths-ignore: ['docs/**']\n\n",
+                "on:\n  push:\n    branches: [main]\n  # Every request.\n  pull_request:\n    paths-ignore: ['docs/**']\n  workflow_dispatch:\n\n",
+            ),
+            ("on: push\n", "on: [push, workflow_dispatch]\n"),
+            ("on: [push, pull_request]\n", "on: [push, pull_request, workflow_dispatch]\n"),
+        ] {
+            let ci = workflows::parse(file, format!("name: CI\n{on}{jobs}")).unwrap();
+            let finding = started_by_hand(&ci).expect(on);
+            let repair = finding.repair.expect(on);
+            assert_eq!(String::from_utf8(repair.contents.clone()).unwrap(), format!("name: CI\n{right}{jobs}"));
+            let fixed = workflows::parse(file, String::from_utf8(repair.contents).unwrap()).unwrap();
+            assert!(started_by_hand(&fixed).is_none(), "{right}");
+        }
+    }
+
+    #[test]
+    fn a_program_for_windows_goes_to_winget_too() {
+        let toml = "[project]\nname = \"demo\"\nchangelog = \"CHANGELOG.md\"\nmanifests = [\"Cargo.toml\"]\n\n[gate]\ncommands = [\"true\"]\n\n[ci]\nprovider = \"github\"\nworkflow = \"ci.yml\"\npublish = \"publish.yml\"\n\n[page]\nassets = [\"demo-{tag}-x86_64-pc-windows-msvc.zip\"]\n";
+        let publish = "on:\n  workflow_dispatch:\n    inputs:\n      tag:\n        required: true\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: wait\n";
+        let files = |publish: &str, toml: &str| {
+            let (dir, _) = repo_with(&[
+                ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+                ("CHANGELOG.md", "# Changelog\n"),
+                (".github/workflows/ci.yml", "on: push\njobs: {}\n"),
+                (".github/workflows/publish.yml", publish),
+                ("release.toml", toml),
+            ]);
+            for args in [&["init", "--quiet"][..], &["remote", "add", "origin", "https://github.com/Acme/demo.git"]] {
+                assert!(std::process::Command::new("git").args(args).current_dir(dir.path()).status().unwrap().success());
+            }
+            let repo = Repo::on_disk(dir.path());
+            (dir, repo)
+        };
+        let (_dir, repo) = files(publish, toml);
+        assert!(
+            no_winget(&repo, Form::Desktop).is_none(),
+            "a desktop app is not installed by a portable archive"
+        );
+        let repair = no_winget(&repo, Form::Cli).expect("winget is named").repair.expect("and written");
+        let fixed = String::from_utf8(repair.contents).unwrap();
+        assert!(fixed.contains("identifier: Acme.demo\n") && !fixed.contains("{{ name }}"), "{fixed}");
+        let (_dir, repo) = files(&fixed, toml);
+        assert_eq!(repo.workflows.iter().find(|w| w.name() == "publish.yml").unwrap().jobs().len(), 2);
+        assert!(no_winget(&repo, Form::Cli).is_none());
+
+        // An older shape is told, and not written into: the job would read a
+        // tag nobody gives it.
+        let (_dir, repo) = files(&publish.replace("on:\n", "on:\n  push:\n    tags: ['v*']\n"), toml);
+        assert!(no_winget(&repo, Form::Cli).expect("winget is named").repair.is_none());
+        // Nothing for Windows, nothing for winget.
+        let (_dir, repo) = files(publish, &toml.replace("x86_64-pc-windows-msvc.zip", "x86_64-unknown-linux-musl.tar.gz"));
+        assert!(no_winget(&repo, Form::Cli).is_none());
+    }
+
+    #[test]
+    fn macos_on_every_push_is_said_and_macos_once_a_day_is_not() {
+        let ci = |os: &str| {
+            let text = format!(
+                "on:\n  push:\n    branches: [main]\n  schedule:\n    - cron: '17 6 * * *'\njobs:\n  check:\n    runs-on: ${{{{ matrix.os }}}}\n    strategy:\n      matrix:\n        os: {os}\n    steps:\n      - run: cargo test\n"
+            );
+            workflows::parse(".github/workflows/ci.yml", text).unwrap()
+        };
+        let said = macos_on_every_push(&ci("[ubuntu-latest, macos-latest]")).expect("macOS on a push is named");
+        assert_eq!(said.level, super::super::Level::Warn);
+        assert!(said.what.contains("in `check`"), "{}", said.what);
+        let daily = "${{ fromJSON(github.event_name == 'schedule' && '[\"macos-latest\"]' || '[\"ubuntu-latest\"]') }}";
+        assert!(macos_on_every_push(&ci(daily)).is_none());
+    }
+
     /// A lyrn project that lacks a file of the standard is told so file by
     /// file, and `--fix` writes each back exactly as `lyrn adopt` would; a
     /// repository that is not one yet is adopt's to bring, whole.
     #[test]
     fn a_missing_file_of_a_lyrn_project_is_written_back_as_adopt_writes_it() {
-        use crate::model::Form;
         use crate::repo::Facts;
 
         let dir = tempfile::tempdir().unwrap();

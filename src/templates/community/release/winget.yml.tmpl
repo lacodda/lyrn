@@ -1,0 +1,41 @@
+
+  # winget takes each version as a pull request to microsoft/winget-pkgs, opened
+  # from its owner's account: WINGET_TOKEN is a classic token of that account
+  # with the public_repo scope. Without it the job says so and passes. It updates
+  # a package winget-pkgs already holds: the first version goes in by hand.
+  winget:
+    needs: release
+    runs-on: windows-latest
+    permissions: {}
+    steps:
+      - name: Look for WINGET_TOKEN and for the package in winget-pkgs
+        id: ready
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.WINGET_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          ID: {{ owner }}.{{ name }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::WINGET_TOKEN is not set: this version goes to winget by hand"
+            exit 0
+          fi
+          first="${ID:0:1}"
+          at="manifests/${first,,}/${ID/.//}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "authorization: Bearer $GH_TOKEN" -H 'user-agent: {{ name }}-publish' \
+            "https://api.github.com/repos/microsoft/winget-pkgs/contents/$at")
+          case "$code" in
+            200) echo "yes=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "::notice::$ID is not in winget-pkgs yet: its first version goes there by hand" ;;
+            *) echo "winget-pkgs answered $code" >&2; exit 1 ;;
+          esac
+      # A third-party action that is handed the owner's token: pinned to the
+      # commit behind v2, so a moved tag cannot change what runs.
+      - if: steps.ready.outputs.yes == 'true'
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
+        with:
+          identifier: {{ owner }}.{{ name }}
+          installers-regex: 'x86_64-pc-windows-msvc\.zip$'
+          release-tag: ${{ inputs.tag }}
+          token: ${{ secrets.WINGET_TOKEN }}

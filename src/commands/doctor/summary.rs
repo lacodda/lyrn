@@ -7,8 +7,9 @@
 //! writes the list for the jobs the standard has, and a repository adds jobs
 //! of its own - a frontend, a docs build - so the list is not the standard's
 //! to keep as text. It is a fact of the file: every job but the summary
-//! itself. `lyrn upgrade` writes it so whatever the merge brought, and the
-//! doctor's `standard` rule holds the file to it.
+//! itself and what comes after it - the job that puts a release out waits for
+//! `ci`, so `ci` cannot wait for it. `lyrn upgrade` writes it so whatever the
+//! merge brought, and the doctor's `standard` rule holds the file to it.
 
 use yaml_rust2::{Yaml, YamlLoader};
 
@@ -17,38 +18,49 @@ use crate::commands::repo::SUMMARY_JOB;
 /// The workflow whose summary job a tag waits for.
 pub const FILE: &str = ".github/workflows/ci.yml";
 
-/// The jobs of a workflow in the order written, and what the summary job
-/// waits for; `None` when the text does not parse or has no summary job.
+/// The jobs the summary job is to wait for, in the order written, and those
+/// it does wait for; `None` when the text does not parse or has no summary job.
 fn read(text: &str) -> Option<(Vec<String>, Vec<String>)> {
     let docs = YamlLoader::load_from_str(text).ok()?;
     let jobs = docs.first()?["jobs"].as_hash()?;
-    let ids: Vec<String> = jobs.keys().filter_map(|k| k.as_str().map(str::to_string)).collect();
-    let summary = &jobs.get(&Yaml::String(SUMMARY_JOB.to_string()))?["needs"];
-    let needs = match summary {
-        Yaml::String(one) => vec![one.clone()],
-        Yaml::Array(many) => many.iter().filter_map(|n| n.as_str().map(str::to_string)).collect(),
-        _ => Vec::new(),
-    };
-    Some((ids, needs))
+    let all: Vec<(String, Vec<String>)> = jobs
+        .iter()
+        .filter_map(|(id, job)| {
+            let needs = match &job["needs"] {
+                Yaml::String(one) => vec![one.clone()],
+                Yaml::Array(many) => many.iter().filter_map(|n| n.as_str().map(str::to_string)).collect(),
+                _ => Vec::new(),
+            };
+            Some((id.as_str()?.to_string(), needs))
+        })
+        .collect();
+    let (_, waited) = all.iter().find(|(id, _)| id == SUMMARY_JOB)?;
+    // The summary, and every job that waits for it, whatever stands between.
+    let mut after = vec![SUMMARY_JOB.to_string()];
+    while let Some((id, _)) = all.iter().find(|(id, needs)| !after.contains(id) && needs.iter().any(|n| after.contains(n))) {
+        after.push(id.clone());
+    }
+    let wanted = all.iter().map(|(id, _)| id.clone()).filter(|id| !after.contains(id)).collect();
+    Some((wanted, waited.clone()))
 }
 
 /// The jobs of the file the summary job does not wait for, in the order
 /// written; `None` when there is no summary job to ask.
 pub fn unwaited(text: &str) -> Option<Vec<String>> {
-    let (ids, needs) = read(text)?;
-    Some(ids.into_iter().filter(|id| id != SUMMARY_JOB && !needs.contains(id)).collect())
+    let (wanted, waited) = read(text)?;
+    Some(wanted.into_iter().filter(|id| !waited.contains(id)).collect())
 }
 
-/// The text with the summary job's `needs` listing every other job of the
-/// file, in the order they are written, and nothing else touched. A text
+/// The text with the summary job's `needs` listing every job of the file that
+/// comes before it, in the order they are written, and nothing else touched. A text
 /// with no summary job, or one already waiting for every job, comes back as
 /// it was.
 pub fn wait_for_every_job(text: &str) -> String {
-    let Some((ids, needs)) = read(text) else {
+    let Some((wanted, waited)) = read(text) else {
         return text.to_string();
     };
-    let wanted: Vec<&String> = ids.iter().filter(|id| *id != SUMMARY_JOB).collect();
-    if wanted.len() == needs.len() && wanted.iter().all(|id| needs.contains(id)) {
+    let wanted: Vec<&String> = wanted.iter().collect();
+    if wanted.len() == waited.len() && wanted.iter().all(|id| waited.contains(id)) {
         return text.to_string();
     }
     rewrite_needs(text, &wanted).unwrap_or_else(|| text.to_string())
@@ -161,6 +173,17 @@ jobs:
         let none = CI.replace("    needs:\n      - check\n      - msrv\n", "");
         assert_eq!(unwaited(&none), Some(vec!["check".into(), "frontend".into(), "msrv".into()]));
         assert_eq!(unwaited(&wait_for_every_job(&none)), Some(Vec::new()));
+    }
+
+    /// The job that puts a release out waits for the summary, and whatever
+    /// waits for that job does too: the summary cannot wait for them.
+    #[test]
+    fn what_waits_for_the_summary_is_not_waited_for() {
+        let after = "  tell:\n    needs: publish\n    runs-on: ubuntu-latest\n  publish:\n    needs: [check, ci]\n    runs-on: ubuntu-latest\n";
+        let text = format!("{CI}{after}");
+        assert_eq!(unwaited(&text), Some(vec!["frontend".to_string()]));
+        let fixed = wait_for_every_job(&text);
+        assert_eq!(fixed, format!("{}{after}", wait_for_every_job(CI)));
     }
 
     #[test]
