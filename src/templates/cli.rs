@@ -150,6 +150,7 @@ pub fn sources() -> Vec<SourceFile> {
             executable: false,
             addon: None,
         },
+                include_str!("community/release/winget.yml.tmpl"),
         SourceFile {
             path: ".github/workflows/release.yml",
             contents: Contents::Text(include_str!("cli/github/release.yml.tmpl")),
