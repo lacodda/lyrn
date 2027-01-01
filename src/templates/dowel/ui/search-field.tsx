@@ -77,12 +77,14 @@ export function SearchField({
   // Focus and select, so the shortcut replaces a stale query rather than
   // appending to it. Not while someone is typing elsewhere - that is every
   // command's default, and it is the half of this people forget.
+  // The command is declared while the field is mounted and no longer, so there
+  // is an input to find whenever it runs.
   const focusAndSelect = useCallback(() => {
-    own.current?.focus()
-    own.current?.select()
+    own.current!.focus()
+    own.current!.select()
   }, [])
   useCommands(shortcut === undefined ? [] : [{ ...shortcut, run: focusAndSelect }])
-  const hint = useCommandKeys(shortcut?.id ?? '')[0]
+  const hint = useCommandKeys(shortcut?.id)[0]
 
   const showClear = clearLabel !== undefined && value !== ''
   const showHint = !showClear && hint !== undefined
@@ -136,7 +138,7 @@ export function SearchField({
           aria-label={clearLabel}
           onClick={() => {
             onValueChange('')
-            own.current?.focus()
+            own.current!.focus()
           }}
           className={cn(
             'absolute right-1.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center',

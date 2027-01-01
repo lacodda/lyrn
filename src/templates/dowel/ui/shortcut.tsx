@@ -57,6 +57,8 @@ export function isApplePlatform(): boolean {
   return /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent)
 }
 
+const FUNCTION_KEYS = Array.from({ length: 24 }, (_, index) => `F${index + 1}`)
+
 /** Keys that have a name rather than a character, by the name `event.key`
  * gives them. Matched without regard to case, so `escape` is `Escape`. */
 const NAMED = [
@@ -75,7 +77,7 @@ const NAMED = [
   'ArrowDown',
   'ArrowLeft',
   'ArrowRight',
-  ...Array.from({ length: 24 }, (_, index) => `F${index + 1}`),
+  ...FUNCTION_KEYS,
 ]
 const NAMED_BY_LOWER = new Map(NAMED.map((name) => [name.toLowerCase(), name]))
 
@@ -118,15 +120,23 @@ const US_PUNCTUATION: Record<string, [string, string]> = {
 }
 
 /** Keys that are only ever held. Pressed alone they are a hand reaching for a
- * shortcut, not a shortcut. */
+ * shortcut, not a shortcut - wherever on the keyboard they were moved to. */
 const HELD = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'OS', 'Hyper', 'Super', 'Fn', 'CapsLock'])
 
-const isLetter = (key: string) => /^[A-Z]$/.test(key)
-const isDigit = (key: string) => /^[0-9]$/.test(key)
+const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
+const DIGITS = [...'0123456789']
+
+/** A letter's and a digit's place on the keyboard, by `event.code`. */
+const LETTER_BY_CODE = new Map(LETTERS.map((letter) => [`Key${letter}`, letter]))
+const DIGIT_BY_CODE = new Map(DIGITS.map((digit) => [`Digit${digit}`, digit]))
+
+/** The characters a shortcut can be written with: printable ASCII but the
+ * space, which separates the steps of a sequence and is written `Space`. */
+const PRINTABLE = /^[!-~]$/
 
 /** A printable character other than a letter: it carries its own Shift. */
 function isCharacter(key: string): boolean {
-  return key.length === 1 && !isLetter(key)
+  return PRINTABLE.test(key) && !LETTERS.includes(key)
 }
 
 /** Whether Mod, Ctrl or Alt is held - the modifiers that make a key a command
@@ -137,7 +147,20 @@ export function holdsCommand(stroke: Stroke): boolean {
 
 /** Whether a digit is read by place in this stroke: under a command modifier.
  * Without one it is the character typed, Shift and all. */
-const digitByPlace = (stroke: Stroke) => isDigit(stroke.key) && holdsCommand(stroke)
+const digitByPlace = (stroke: Stroke) => DIGITS.includes(stroke.key) && holdsCommand(stroke)
+
+/** The one spelling of the key a step ends in. */
+function keyWritten(written: string, whole: string): string {
+  const lower = written.toLowerCase()
+  const named = NAMED_BY_LOWER.get(lower) ?? ALIASES[lower]
+  if (named !== undefined) return named
+  if (PRINTABLE.test(written)) return written.toUpperCase()
+  throw new Error(
+    `\`${written}\` in the shortcut \`${whole}\` is not a key the line can read. Write a Latin letter, ` +
+      'a digit, a character such as `?`, or a name such as `Escape` - a letter of another alphabet is ' +
+      'found by its place on the keyboard, so it is written as the Latin letter it shares a key with.',
+  )
+}
 
 function parseStep(step: string, whole: string, apple: boolean): Stroke {
   // `+` is both the separator and a key, so `Mod++` and a lone `+` are the
@@ -145,7 +168,7 @@ function parseStep(step: string, whole: string, apple: boolean): Stroke {
   const tokens =
     step === '+' ? ['+'] : step.endsWith('++') ? [...step.slice(0, -2).split('+'), '+'] : step.split('+')
   const written = tokens.pop()!
-  const stroke: Stroke = { key: '', mod: false, ctrl: false, alt: false, shift: false }
+  const stroke: Stroke = { key: keyWritten(written, whole), mod: false, ctrl: false, alt: false, shift: false }
 
   for (const token of tokens) {
     const modifier = MODIFIERS[token.toLowerCase()]
@@ -157,18 +180,6 @@ function parseStep(step: string, whole: string, apple: boolean): Stroke {
     }
     if (stroke[modifier]) throw new Error(`The shortcut \`${whole}\` names \`${token}\` twice.`)
     stroke[modifier] = true
-  }
-
-  const lower = written.toLowerCase()
-  const named = NAMED_BY_LOWER.get(lower) ?? ALIASES[lower]
-  if (named !== undefined) stroke.key = named
-  else if (written.length === 1 && written >= '!' && written <= '~') stroke.key = written.toUpperCase()
-  else {
-    throw new Error(
-      `\`${written}\` in the shortcut \`${whole}\` is not a key the line can read. Write a Latin letter, ` +
-        'a digit, a character such as `?`, or a name such as `Escape` - a letter of another alphabet is ' +
-        'found by its place on the keyboard, so it is written as the Latin letter it shares a key with.',
-    )
   }
 
   if (stroke.shift && isCharacter(stroke.key) && !digitByPlace(stroke)) {
@@ -258,22 +269,23 @@ export function sameStroke(a: Stroke, b: Stroke): boolean {
 /** The key a keystroke pressed, by the two rules at the top of this file, and
  * whether Shift went into it. */
 function readKey(event: KeyboardEvent, command: boolean): { key: string; character: boolean } | null {
-  const { key } = event
-  const code = event.code ?? ''
+  const { key, code } = event
 
-  if (/^[a-z]$/i.test(key)) return { key: key.toUpperCase(), character: false }
+  const typed = key.toUpperCase()
+  if (LETTERS.includes(typed)) return { key: typed, character: false }
   // The number row under a command, by place: a French keyboard types `&`
   // on the key that `Mod+1` is pressed on.
-  if (command && /^Digit[0-9]$/.test(code)) return { key: code.slice(5), character: false }
+  const digit = DIGIT_BY_CODE.get(code)
+  if (command && digit !== undefined) return { key: digit, character: false }
   if (key === ' ') return { key: 'Space', character: false }
-  if (key.length === 1 && key >= '!' && key <= '~') return { key, character: true }
+  if (PRINTABLE.test(key)) return { key, character: true }
 
   const named = NAMED_BY_LOWER.get(key.toLowerCase())
   if (named !== undefined) return { key: named, character: false }
 
   // A layout that does not type Latin, or a dead key: the key's place.
-  if (/^Key[A-Z]$/.test(code)) return { key: code.slice(3), character: false }
-  if (command && /^Digit[0-9]$/.test(code)) return { key: code.slice(5), character: false }
+  const letter = LETTER_BY_CODE.get(code)
+  if (letter !== undefined) return { key: letter, character: false }
   const punctuation = US_PUNCTUATION[code]
   if (punctuation) return { key: punctuation[event.shiftKey ? 1 : 0], character: true }
   return null
@@ -286,6 +298,9 @@ function readKey(event: KeyboardEvent, command: boolean): { key: string; charact
  * it is a letter, not a command).
  */
 export function strokeOf(event: KeyboardEvent, apple: boolean = isApplePlatform()): Stroke | null {
+  // Not a keystroke at all: a browser filling a saved form in sends the field
+  // a `keydown` that is a plain Event, with no key on it.
+  if (event.key === undefined) return null
   if (event.isComposing || event.keyCode === 229) return null
   if (HELD.has(event.key)) return null
   if (event.getModifierState?.('AltGraph')) return null
@@ -326,7 +341,7 @@ export function keysOf(event: KeyboardEvent, apple: boolean = isApplePlatform())
  */
 export function typesInField(stroke: Stroke): boolean {
   if (holdsCommand(stroke)) return false
-  return stroke.key !== 'Escape' && !/^F[0-9]+$/.test(stroke.key)
+  return stroke.key !== 'Escape' && !FUNCTION_KEYS.includes(stroke.key)
 }
 
 /** Input types that hold no text: a keystroke on a checkbox is not typing. */
@@ -346,9 +361,8 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   // server render - leaves it `undefined`, and the selector below answers.
   if ((element as HTMLElement).isContentEditable) return true
   const field = element.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
-  if (field === null) return false
-  if (field.tagName === 'INPUT') return !NOT_TEXT.has((field as HTMLInputElement).type)
-  return true
+  // Only an input can hold no text: the type of the others is not in the list.
+  return field !== null && !NOT_TEXT.has((field as HTMLInputElement).type)
 }
 
 /**

@@ -221,7 +221,7 @@ export function ReaderScreen({
                 'scroll-mt-18 rounded-sm transition-colors',
                 // Sideways is the sweep's; up and down stay the page's.
                 onSwipe && 'touch-pan-y',
-                marked === index && 'bg-accent-soft',
+                marked === index && 'bg-accent-soft forced-edge',
               )}
             >
               {renderParagraph(index)}

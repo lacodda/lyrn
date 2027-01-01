@@ -103,6 +103,10 @@ export function PasswordField({
           // 16px under a finger, for the reason `fieldClasses` gives.
           'w-full min-w-0 bg-transparent px-2.5 text-sm pointer-coarse:text-lg text-text placeholder:text-faint',
           'outline-none disabled:cursor-not-allowed',
+          // Edge, and every WebView2 window with it, adds an eye of its own to
+          // a password as soon as something is typed: two of them, side by
+          // side, and only one says what it is.
+          '[&::-ms-reveal]:hidden',
         )}
       />
 

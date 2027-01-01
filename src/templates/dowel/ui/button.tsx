@@ -59,15 +59,26 @@ export const buttonVariants = cva(
     // are scoped away from it - so the pointer still reaches the button (and
     // its `title`) without the button lighting up to say "press me".
     'data-disabled:cursor-not-allowed data-disabled:opacity-50',
+    // A button that is a switch - `aria-pressed` - is dressed by the product,
+    // which picks the variant for on and for off. A contrast theme drops the
+    // fill both tell the two apart by, so there "on" is the system's selection.
+    'aria-pressed:forced-selected',
     '[&_svg]:shrink-0',
   ],
   {
     variants: {
       variant: {
-        primary: 'rounded-md bg-accent font-semibold text-on-accent not-data-disabled:hover:bg-accent-2',
+        /*
+         * The filled two are a box by their fill alone, and a contrast theme
+         * takes fills away: the answer that stands out was a word with nothing
+         * round it, beside a ghost that kept its line. There they get the
+         * ghost's border - not an outline, which is the focus's.
+         */
+        primary:
+          'rounded-md bg-accent font-semibold text-on-accent not-data-disabled:hover:bg-accent-2 forced-colors:border',
         ghost:
           'rounded-md border border-line text-dim not-data-disabled:hover:border-line-2 not-data-disabled:hover:text-text',
-        soft: 'rounded-md bg-accent-soft text-accent not-data-disabled:hover:bg-accent-soft/60',
+        soft: 'rounded-md bg-accent-soft text-accent not-data-disabled:hover:bg-accent-soft/60 forced-colors:border',
         danger: 'rounded-md text-bad not-data-disabled:hover:bg-bad-soft',
         /*
          * The destructive one in the quiet one's outline, for the place where it
@@ -98,8 +109,8 @@ export const buttonVariants = cva(
         sm: 'h-control-sm px-2.5 text-xs [&_svg:not([class*=size-])]:size-3.5',
         md: 'h-control px-3.5 text-sm [&_svg:not([class*=size-])]:size-4',
         'icon-xs': 'target-min size-5 [&_svg:not([class*=size-])]:size-3',
-        'icon-sm': 'size-7 [&_svg:not([class*=size-])]:size-3.5',
-        'icon-md': 'size-8 [&_svg:not([class*=size-])]:size-4',
+        'icon-sm': 'size-icon-sm [&_svg:not([class*=size-])]:size-3.5',
+        'icon-md': 'size-icon [&_svg:not([class*=size-])]:size-4',
       },
     },
     defaultVariants: { variant: 'ghost', size: 'md' },

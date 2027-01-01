@@ -104,11 +104,13 @@ export function Field({
         <Base.Label
           className={cn(
             'flex w-fit cursor-pointer items-center gap-2.5 text-sm text-text',
-            'has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:opacity-50',
+            'has-[[data-disabled]]:cursor-not-allowed',
           )}
         >
           {children}
-          <span className={cn(labelHidden && 'sr-only')}>
+          {/* Only the words: the control beside them dims itself, and a dimmed
+            * control inside a dimmed label is a quarter of its ink. */}
+          <span className={cn('in-[label:has([data-disabled])]:opacity-50', labelHidden && 'sr-only')}>
             {label}
             {mark}
           </span>

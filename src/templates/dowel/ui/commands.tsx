@@ -525,8 +525,9 @@ export function useCommandList(): ListedCommand[] {
 }
 
 /** The keys one command answers to now - for the hint on a button that does
- * the same, or its `aria-keyshortcuts`. */
-export function useCommandKeys(id: string): string[] {
+ * the same, or its `aria-keyshortcuts`. None for a control that has no command,
+ * which is what `undefined` says. */
+export function useCommandKeys(id: string | undefined): string[] {
   return useCommandList().find((command) => command.id === id)?.keys ?? []
 }
 

@@ -14,14 +14,18 @@ import { cn } from 'dowel-ui'
  * It is `lg` here, and `SectionLabel` is included because a panel almost
  * always has one and every product wrote its own.
  */
-export const panelVariants = cva('bg-raise print:break-inside-avoid', {
+export const panelVariants = cva('print:break-inside-avoid', {
   variants: {
     variant: {
       /* The default: a surface that sits on the page. */
-      raised: 'rounded-lg border border-line',
+      raised: 'rounded-lg border border-line bg-raise',
       /* For something that has left the page - a menu, a popover. The shadow
        * is what says how far away it is. */
-      floating: 'rounded-lg border border-line shadow-raise',
+      floating: 'rounded-lg border border-line bg-raise shadow-raise',
+      /* Over content that is not the page's own ground - a map, a picture, a
+       * video: translucent, blurred, and held legible over black and over
+       * white. The quiet ink on it is `dim`, not `faint`. */
+      glass: 'rounded-lg border border-line glass',
       /* Inside another panel, where a second border would be a box in a box. */
       inset: 'rounded-inner bg-soft',
     },

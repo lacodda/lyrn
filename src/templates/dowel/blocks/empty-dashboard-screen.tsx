@@ -125,7 +125,7 @@ export function EmptyDashboardScreen({
                   aria-current={current ? 'step' : undefined}
                   className={cn(
                     'flex items-start gap-3 rounded-md px-2.5 py-2.5',
-                    current && 'bg-accent-soft',
+                    current && 'bg-accent-soft forced-edge',
                   )}
                 >
                   <span
@@ -134,7 +134,7 @@ export function EmptyDashboardScreen({
                       step.done
                         ? 'bg-good-soft text-good'
                         : current
-                          ? 'bg-accent text-on-accent'
+                          ? 'bg-accent text-on-accent forced-selected'
                           : 'border border-line-2 text-dim',
                     )}
                   >

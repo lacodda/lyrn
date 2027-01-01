@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode, Ref } from 'react'
+import type { CSSProperties, ReactElement, ReactNode, Ref } from 'react'
 import { ScrollArea as Base } from '@base-ui/react/scroll-area'
 import { cva } from 'class-variance-authority'
 import { cn } from 'dowel-ui'
@@ -38,6 +38,12 @@ import { cn } from 'dowel-ui'
  * a fade on both ends of a list scrolled to the top would say there is
  * something above when there is not.
  *
+ * `render` is for a scrolling box that is a landmark of its own: a screen's
+ * `<main>`, a rail's `<nav>`. The tab stop is then that element, named by its
+ * own role, and wrapping it in a named group as well would make a reader hear
+ * the same place twice - so the area adds neither role nor name, and `label`
+ * is left out. The types allow one or the other, never both and never neither.
+ *
  * `orientation` says which way the content may move. Base UI sizes its content
  * box to `fit-content`, which is right for a table that scrolls sideways and
  * wrong for a list: a row that should truncate to the column instead widens
@@ -64,7 +70,13 @@ const viewportStyle: Record<Orientation, CSSProperties | undefined> = {
 
 export const scrollAreaViewportVariants = cva(
   cn(
-    'size-full rounded-[inherit]',
+    // Grown to the root rather than `size-full`: a `100%` of a root that has
+    // a ceiling and no height of its own is no height at all, and the
+    // viewport grew past the ceiling to be clipped there, unscrollable. As a
+    // flex item it is as tall as its content, the root's height or its
+    // ceiling, whichever is set - so a height and a ceiling both go on the
+    // root.
+    'min-h-0 flex-auto rounded-[inherit]',
     'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
     // On paper nothing scrolls: what was below the fold is printed below it.
     // Important, because Base UI writes the overflow inline.
@@ -77,11 +89,19 @@ export const scrollAreaViewportVariants = cva(
        * cannot know. A mask fades the content itself, over any ground. Each
        * edge fades by at most `--fade`, and by less while the content is
        * nearer its end than that - so the fade arrives as scrolling starts
-       * rather than switching on. */
+       * rather than switching on.
+       *
+       * Only while there is something past an edge, and never on paper, where
+       * nothing is. A mask costs what is inside its view of what is behind: a
+       * `glass` panel under one still lets the content through and no longer
+       * blurs it, so the content's words stood sharp behind the panel's own.
+       * With nothing to fade there is no mask and the glass is glass; with one
+       * the glass closes. */
       fade: {
         true: cn(
           '[--fade:calc(var(--spacing)*6)] [mask-composite:intersect]',
-          '[mask-image:linear-gradient(to_bottom,transparent,var(--color-black)_min(var(--fade),var(--scroll-area-overflow-y-start,0px)),var(--color-black)_calc(100%_-_min(var(--fade),var(--scroll-area-overflow-y-end,0px))),transparent),linear-gradient(to_right,transparent,var(--color-black)_min(var(--fade),var(--scroll-area-overflow-x-start,0px)),var(--color-black)_calc(100%_-_min(var(--fade),var(--scroll-area-overflow-x-end,0px))),transparent)]',
+          'not-print:[&:is([data-has-overflow-y],[data-has-overflow-x])]:[mask-image:linear-gradient(to_bottom,transparent,var(--color-black)_min(var(--fade),var(--scroll-area-overflow-y-start,0px)),var(--color-black)_calc(100%_-_min(var(--fade),var(--scroll-area-overflow-y-end,0px))),transparent),linear-gradient(to_right,transparent,var(--color-black)_min(var(--fade),var(--scroll-area-overflow-x-start,0px)),var(--color-black)_calc(100%_-_min(var(--fade),var(--scroll-area-overflow-x-end,0px))),transparent)]',
+          '[&:is([data-has-overflow-y],[data-has-overflow-x])]:[--glass:var(--raise)]',
         ),
         false: '',
       },
@@ -115,11 +135,24 @@ const thumb = cn(
   'data-[orientation=horizontal]:h-1 group-hover/bar:data-[orientation=horizontal]:h-full',
 )
 
-export interface ScrollAreaProps {
-  /** Names the viewport, which becomes a tab stop when its content overflows:
-   * "Recent activity", "Diff of main.rs". No default - it is the product's
-   * word. */
-  label: string
+/** What the tab stop is called: a name of its own, or the landmark it is drawn as. */
+export type ScrollAreaNaming =
+  | {
+      /** Names the viewport, which becomes a tab stop when its content overflows:
+       * "Recent activity", "Diff of main.rs". No default - it is the product's
+       * word. */
+      label: string
+      render?: never
+    }
+  | {
+      /** The element the scrolling box is drawn as, when that box is a landmark
+       * of its own - `<main />` for a screen, `<nav aria-label="Screens" />` for
+       * a rail. Its role and name are the tab stop's, so `label` is left out. */
+      render: ReactElement
+      label?: never
+    }
+
+export type ScrollAreaProps = ScrollAreaNaming & {
   /** Fade the edges that have more content past them. */
   fade?: boolean
   /** Which way the content may move. `vertical` for a list whose rows
@@ -128,38 +161,45 @@ export interface ScrollAreaProps {
   /** The scrolling element itself, for a product that sets or reads its
    * position - a virtual list, a scroll-to-latest. */
   viewportRef?: Ref<HTMLDivElement>
-  /** On the root: its size is the area's size, so the height goes here. */
+  /** On the root: its size is the area's size, so a height or a ceiling -
+   * `h-64`, `max-h-80`, `flex-1` - goes here. */
   className?: string
-  /** On the scrolling element, for padding that should scroll with the content. */
+  /** On the scrolling element: what scrolls with it, such as `overscroll-contain`. */
   viewportClassName?: string
+  /** On the box the content is laid out in: `flex min-h-full flex-col` lets a
+   * spacer push what follows to the foot of an area taller than its content. */
+  contentClassName?: string
   children: ReactNode
 }
 
 export function ScrollArea({
   label,
+  render,
   fade = false,
   orientation = 'both',
   viewportRef,
   className,
   viewportClassName,
+  contentClassName,
   children,
 }: ScrollAreaProps) {
   return (
-    <Base.Root className={cn('relative min-h-0 min-w-0 overflow-hidden print:overflow-visible', className)}>
+    <Base.Root className={cn('relative flex min-h-0 min-w-0 flex-col overflow-hidden print:block print:overflow-visible', className)}>
       <Base.Viewport
         ref={viewportRef}
-        // Base UI gives the viewport `presentation`, which is right for a box
-        // nobody can focus and wrong for one that is a tab stop: the role is
-        // dropped the moment it is focusable, and the name goes with it.
-        role="group"
-        aria-label={label}
+        // A box that is a tab stop has to have a role that takes a name: a
+        // bare `div` drops the name. A landmark drawn through `render` has
+        // its own role and its own name, and gets neither from here.
+        {...(render === undefined ? { role: 'group', 'aria-label': label } : { render })}
         className={cn(scrollAreaViewportVariants({ fade }), viewportClassName)}
         style={viewportStyle[orientation]}
       >
         {/* The content box is what the horizontal overflow is measured on:
           * without it a wide child is squeezed to the viewport's width and
           * nothing ever overflows sideways. */}
-        <Base.Content style={contentStyle[orientation]}>{children}</Base.Content>
+        <Base.Content className={contentClassName} style={contentStyle[orientation]}>
+          {children}
+        </Base.Content>
       </Base.Viewport>
       {/* `data-base-ui-swipe-ignore`: a drawer that is swiped shut takes a
         * press anywhere inside it as the start of a swipe and captures the
