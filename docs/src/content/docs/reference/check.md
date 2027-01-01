@@ -228,7 +228,8 @@ held to each other as well:
 - the workflow `[ci] publish` names can be started by hand, and `ci.yml` starts
   it: a tag pushed with the workflow's own token starts nothing;
 - every target `[page] assets` promises an archive for is one `ci.yml` names -
-  a warning, since a script may pack it.
+  a warning, since a script may pack it;
+- where `[page] assets` name `channels.json`, `ci.yml` writes it.
 
 ### page
 

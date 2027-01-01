@@ -22,7 +22,7 @@ fn main() -> ExitCode {
         cli::Command::Secret { command } => commands::secret::run(command),
 {{/keyring}}
 {{#self-update}}
-        cli::Command::SelfUpdate => commands::self_update::run(),
+        cli::Command::SelfUpdate(args) => commands::self_update::run(args),
 {{/self-update}}
     };
 

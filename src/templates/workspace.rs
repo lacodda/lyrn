@@ -82,6 +82,12 @@ pub fn sources() -> Vec<SourceFile> {
         // Finds the installers by walking up from the crate, so the same test
         // holds them from two levels down.
         SourceFile {
+            path: "crates/{{ name }}/tests/self_update.rs",
+            contents: Contents::Text(include_str!("cli/tests/self_update.rs.tmpl")),
+            executable: false,
+            addon: Some(Addon::SelfUpdate),
+        },
+        SourceFile {
             path: "crates/{{ name }}/tests/installers.rs",
             contents: Contents::Text(include_str!("cli/tests/installers.rs.tmpl")),
             executable: false,

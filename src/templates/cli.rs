@@ -93,6 +93,12 @@ pub fn sources() -> Vec<SourceFile> {
             executable: false,
             addon: None,
         },
+        SourceFile {
+            path: "tests/self_update.rs",
+            contents: Contents::Text(include_str!("cli/tests/self_update.rs.tmpl")),
+            executable: false,
+            addon: Some(Addon::SelfUpdate),
+        },
         // The line's umbrella mark until the product has one of its own: the
         // same image the desktop form ships, the umbrella mark as
         // `lyrn assets` draws it. `build.rs` embeds it.

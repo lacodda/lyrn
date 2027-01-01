@@ -20,8 +20,8 @@ pub enum Command {
     },
 {{/keyring}}
 {{#self-update}}
-    /// Update this tool to the latest release
-    SelfUpdate,
+    /// Say whether there is a newer release, and how to install it
+    SelfUpdate(SelfUpdateArgs),
 {{/self-update}}
 }
 
@@ -31,6 +31,15 @@ pub struct HelloArgs {
     #[arg(default_value = "world")]
     pub name: String,
 }
+{{#self-update}}
+
+#[derive(clap::Args)]
+pub struct SelfUpdateArgs {
+    /// Which releases to look among; an early build looks among early builds
+    #[arg(long, value_enum)]
+    pub channel: Option<crate::update::Channel>,
+}
+{{/self-update}}
 {{#keyring}}
 
 #[derive(Subcommand)]

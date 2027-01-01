@@ -186,9 +186,28 @@ $ lyrn new my-tool --form cli --with keyring,self-update
 A secret never goes in a config file: config files are copied into backups,
 synced between machines, pasted into issues and committed by accident.
 
-**`self-update`** adds a command that reports whether a newer release exists.
+**`self-update`** adds a command that reports whether a newer release exists,
+and what to run to install it:
+
+```console
+$ my-tool self-update
+A newer release is available: v1.4.0 (this is 1.3.2)
+Install it with:
+  curl -fsSL https://raw.githubusercontent.com/owner/my-tool/main/tools/install.sh | sh
+```
+
 It reads the tag from the redirect `/releases/latest` performs rather than the
 REST API, which is capped at 60 unauthenticated calls an hour per address.
+
+`self-update --channel alpha` looks among the
+[early builds of the next major version](/concepts/one-pass-release/#the-next-major-version)
+as well, and `--channel stable` leads back. Nothing remembers the choice,
+because nothing has to: an early build goes on looking among early builds, and a
+finished version among finished ones. What the alpha offers is in
+`channels.json`, which the release puts on the page of the latest finished
+version - `[page] assets` in `release.toml` names it - and furca writes anew
+with every early build. An early build is installed by its name, and on macOS,
+which none is made for, from its sources.
 
 ### The installers
 

@@ -61,7 +61,7 @@ is left red.
 `main` goes on releasing small ones, and an early build of it goes out from
 there: the version `2.0.0-alpha.1` in the manifests of a release commit on
 `next`. Its page is a pre-release, never the latest one, so nobody's installer
-brings it; it is not built for macOS; and it goes to no registry, where it would
+brings it unasked; it is not built for macOS; and it goes to no registry, where it would
 be what everybody installs.
 
 After every release from `main`, merge `main` into `next`.

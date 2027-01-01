@@ -1,4 +1,4 @@
-Would create 56 files in `demo-tool`:
+Would create 57 files in `demo-tool`:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/
@@ -32,7 +32,8 @@ Would create 56 files in `demo-tool`:
   │   │   │   └── update.rs
   │   │   ├── tests/
   │   │   │   ├── cli.rs
-  │   │   │   └── installers.rs
+  │   │   │   ├── installers.rs
+  │   │   │   └── self_update.rs
   │   │   ├── Cargo.toml
   │   │   └── build.rs
   │   └── demo-tool-core/

@@ -328,9 +328,13 @@ fn the_pass_and_release_toml_agree_in_every_form() {
         );
     }
 
-    let (_dir, root) = generate("cli", &[]);
+    // `self-update` reads what each channel offers off the release page.
+    let (_dir, root) = generate("cli", &["self-update"]);
     let ci = root.join(".github/workflows/ci.yml");
     let text = fs::read_to_string(&ci).unwrap();
+    commit(&root);
+    assert!(fs::read_to_string(root.join("release.toml")).unwrap().contains("\"channels.json\""));
+    assert!(run(&root).contains("✓ release"), "{}", run(&root));
     let packed = "macOS) target=aarch64-apple-darwin;";
     assert!(text.contains(packed));
     fs::write(&ci, text.replace("aarch64-apple-darwin", "x86_64-apple-darwin")).unwrap();

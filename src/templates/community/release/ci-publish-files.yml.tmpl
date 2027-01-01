@@ -4,6 +4,17 @@
           pattern: page-*
           path: page
           merge-multiple: true
+      # Which version each channel offers, for a program that looks for a newer
+      # one of itself. It lies on the page of the latest finished version;
+      # `furca release run` writes it anew when an early build has gone out.
+      - uses: lacodda/furca@v0.22.0
+        if: steps.still.outputs.due == 'true' && env.EARLY != 'true'
+      - name: Say what each channel offers
+        if: steps.still.outputs.due == 'true' && env.EARLY != 'true'
+        run: |
+          if grep -q '^ *"channels.json"' release.toml; then
+            furca release channels --with "$TAG" --json | tee channels.json
+          fi
       # A draft until every file is on it, whole: what the page says a file is
       # has to be what was built. A draft an earlier attempt left is not a
       # release, and goes.
@@ -11,6 +22,8 @@
         if: steps.still.outputs.due == 'true'
         run: |
           (cd page && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          # Not summed: it is written again with every early build.
+          if [ -f channels.json ]; then mv channels.json page/; fi
           gh release delete "$TAG" --yes 2> /dev/null || true
           gh release create "$TAG" page/* --draft --prerelease="$EARLY" --target "$GITHUB_SHA" \
             --title "$TAG" --notes-file release-notes.md

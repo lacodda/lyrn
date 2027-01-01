@@ -207,6 +207,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # To start publish.yml.
+      actions: write
     concurrency:
       group: publish
     env:
@@ -252,6 +254,17 @@ jobs:
           pattern: page-*
           path: page
           merge-multiple: true
+      # Which version each channel offers, for a program that looks for a newer
+      # one of itself. It lies on the page of the latest finished version;
+      # `furca release run` writes it anew when an early build has gone out.
+      - uses: lacodda/furca@v0.22.0
+        if: steps.still.outputs.due == 'true' && env.EARLY != 'true'
+      - name: Say what each channel offers
+        if: steps.still.outputs.due == 'true' && env.EARLY != 'true'
+        run: |
+          if grep -q '^ *"channels.json"' release.toml; then
+            furca release channels --with "$TAG" --json | tee channels.json
+          fi
       # A draft until every file is on it, whole: what the page says a file is
       # has to be what was built. A draft an earlier attempt left is not a
       # release, and goes.
@@ -259,6 +272,8 @@ jobs:
         if: steps.still.outputs.due == 'true'
         run: |
           (cd page && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          # Not summed: it is written again with every early build.
+          if [ -f channels.json ]; then mv channels.json page/; fi
           gh release delete "$TAG" --yes 2> /dev/null || true
           gh release create "$TAG" page/* --draft --prerelease="$EARLY" --target "$GITHUB_SHA" \
             --title "$TAG" --notes-file release-notes.md
@@ -274,6 +289,21 @@ jobs:
               tag -a "$TAG" -m "$TAG"
             git push origin "refs/tags/$TAG"
           fi
+      # A tag pushed with the workflow's own token starts nothing, so the
+      # registries are asked for by name. They stay in a workflow of their own:
+      # each trusts publish.yml and no other file. An early build goes to none -
+      # there it would be what everybody installs.
+      - name: Send it to the registries
+        if: steps.still.outputs.due == 'true' && env.EARLY != 'true'
+        run: |
+          # The tag is seconds old, and GitHub may not know of it yet.
+          for attempt in 1 2 3 4 5; do
+            if gh workflow run publish.yml --ref "$TAG" -f tag="$TAG"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
       # Last, so that a run which stopped before it can be started again. An
       # early build is never "the latest", which is what the installers bring.
       - name: Put the release out

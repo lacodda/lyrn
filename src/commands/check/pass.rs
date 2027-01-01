@@ -43,6 +43,7 @@ pub fn findings(root: &Path, files: &[String], text: &dyn Fn(&str) -> Option<Str
         found.extend(packages(&pass, &read, config.ci.publish.as_deref()));
         if let Some(page) = &config.page {
             found.extend(archives(&pass, &page.assets));
+            found.extend(channels(&pass, &page.assets));
         }
     }
     found
@@ -172,6 +173,17 @@ fn archives(pass: &Pass, assets: &[String]) -> Option<Finding> {
     })
 }
 
+/// The list of update channels goes onto the page with the archives. Nothing
+/// packs it, so a pass that lays the page out without writing it stays a page
+/// short of what `release.toml` says.
+fn channels(pass: &Pass, assets: &[String]) -> Option<Finding> {
+    let asked = assets.iter().any(|asset| asset == "channels.json");
+    (asked && !pass.workflow.text.contains("channels.json")).then(|| {
+        Finding::fail(format!("release.toml promises channels.json, and {} never writes it", pass.workflow.name()))
+            .fix("before the page is laid out: `furca release channels --with \"$TAG\" --json > page/channels.json`")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,6 +284,17 @@ jobs:
             said(&[(AT, &ci), (PUBLISH_AT, PUBLISH), ("release.toml", TOML)]),
             ["release.toml sends the packages out from publish.yml, and ci.yml never starts it"]
         );
+    }
+
+    #[test]
+    fn a_list_of_channels_nobody_writes_is_named() {
+        let toml = TOML.replace("musl.tar.gz\"]", "musl.tar.gz\", \"channels.json\"]");
+        assert_eq!(
+            said(&[(AT, CI), (PUBLISH_AT, PUBLISH), ("release.toml", &toml)]),
+            ["release.toml promises channels.json, and ci.yml never writes it"]
+        );
+        let ci = format!("{CI}      - run: furca release channels --with \"$TAG\" --json > page/channels.json\n");
+        assert!(said(&[(AT, &ci), (PUBLISH_AT, PUBLISH), ("release.toml", &toml)]).is_empty());
     }
 
     #[test]
