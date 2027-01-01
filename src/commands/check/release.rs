@@ -20,7 +20,7 @@ use std::time::Duration;
 use furca_release::hosting::{self, Forge, Place};
 use furca_release::{Check, Config, Error, Release, Shops, Sources, Status};
 
-use super::Shop;
+use super::{Shop, pass};
 use crate::commands::doctor::{Finding, Outcome, Repo};
 
 /// The file the engine reads, at the root.
@@ -33,9 +33,11 @@ const LIVE: &str = "### Checked live";
 /// reads without a problem.
 pub fn check(repo: &Repo) -> Outcome {
     if !repo.has_file(FILE) {
-        let releases = [".github/workflows/release.yml", ".github/workflows/publish.yml"]
-            .into_iter()
-            .find(|workflow| repo.has_file(workflow));
+        let releases = pass::workflow(&repo.workflows).or_else(|| {
+            [".github/workflows/release.yml", ".github/workflows/publish.yml"]
+                .into_iter()
+                .find(|workflow| repo.has_file(workflow))
+        });
         return match releases {
             Some(workflow) => Outcome::Found(vec![
                 Finding::warn(format!("{workflow} puts releases out, and no {FILE} says how furca releases them")).fix(format!(
@@ -53,7 +55,14 @@ pub fn check(repo: &Repo) -> Outcome {
                 1 => "1 package".to_string(),
                 n => format!("{n} packages"),
             };
-            Outcome::Pass(format!("furca reads {FILE}: {}, {what}", plural(config.project.manifests.len(), "manifest")))
+            let disagreeing = pass::findings(&repo.root, &repo.files, &|file| repo.read_text(file));
+            Outcome::from_findings(disagreeing, || {
+                let read = format!("furca reads {FILE}: {}, {what}", plural(config.project.manifests.len(), "manifest"));
+                match pass::workflow(&repo.workflows) {
+                    Some(file) => format!("{read}; {} puts it out in one pass", file.rsplit('/').next().unwrap_or(file)),
+                    None => read,
+                }
+            })
         }
         Err(Error::Config(problems)) => Outcome::Found(
             problems

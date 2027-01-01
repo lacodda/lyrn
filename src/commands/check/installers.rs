@@ -15,6 +15,7 @@
 use regex::Regex;
 use yaml_rust2::{Yaml, YamlLoader};
 
+use super::pass;
 use super::product::{Kind, Product};
 use crate::commands::doctor::{Finding, Outcome, Repo, plural};
 use crate::workflows;
@@ -129,8 +130,11 @@ fn unpacking(installer: &str, text: &str) -> Vec<Finding> {
 /// installer said "Installed".
 fn newest_glibc(repo: &Repo, installer: &str) -> Option<Finding> {
     let (file, runner) = repo.files.iter().filter(|f| workflows::is_workflow(f)).find_map(|file| {
-        let docs = YamlLoader::load_from_str(&repo.read_text(file)?).ok()?;
-        Some((file, built_against_the_newest(docs.first()?)?))
+        let text = repo.read_text(file)?;
+        let docs = YamlLoader::load_from_str(&text).ok()?;
+        let one_pass = pass::workflow(&repo.workflows) == Some(file.as_str());
+        let runner = built_against_the_newest(docs.first()?).or_else(|| packed_on_the_newest(&text).filter(|_| one_pass))?;
+        Some((file, runner))
     })?;
     Some(
         Finding::warn(format!(
@@ -155,6 +159,14 @@ fn built_against_the_newest(doc: &Yaml) -> Option<String> {
         Yaml::Array(items) => items.iter().find_map(built_against_the_newest),
         _ => None,
     }
+}
+
+/// The same of a workflow that packs what it checked: its target is a word of a
+/// script, and its runner a word of the list the first job hands on.
+fn packed_on_the_newest(text: &str) -> Option<String> {
+    let mut code = text.lines().filter(|line| !line.trim_start().starts_with('#'));
+    let gnu = text.contains("-unknown-linux-gnu");
+    (gnu && code.any(|line| line.contains("ubuntu-latest\""))).then(|| "ubuntu-latest".to_string())
 }
 
 /// Whether a file is a script of the npm wrapper, which installs the program

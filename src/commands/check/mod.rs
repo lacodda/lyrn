@@ -19,6 +19,7 @@ pub mod changelog;
 pub mod commands;
 mod descriptions;
 mod installers;
+pub mod pass;
 pub mod product;
 mod readme;
 mod release;

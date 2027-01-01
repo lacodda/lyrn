@@ -218,6 +218,18 @@ it runs. A repository whose workflows put releases out and that has no
 `release.toml` gets a warning - the engine cannot release it. [`lyrn
 new`](/reference/new/) writes one for every form.
 
+Where `ci.yml` sets the tag itself, as the standard's does in
+[one pass](/concepts/one-pass-release/), the files that tell of a release are
+held to each other as well:
+
+- the job that sets the tag waits, directly or through `ci`, for every other
+  job;
+- no other workflow makes a release page for a pushed tag;
+- the workflow `[ci] publish` names can be started by hand, and `ci.yml` starts
+  it: a tag pushed with the workflow's own token starts nothing;
+- every target `[page] assets` promises an archive for is one `ci.yml` names -
+  a warning, since a script may pack it.
+
 ### page
 
 With `--release`: the release page is out, not a draft, with every file
@@ -238,7 +250,7 @@ manifests show answers.
 
 With `--release`: every box of the `Checked live` list the release's notes
 end with is ticked. The list comes from `.github/release-notes.md`, which
-`release.yml` adds after the changelog's section: the first box says the
+the release adds after the changelog's section: the first box says the
 release reached a machine the way a user gets it - installed from its own
 page, deployed to its stand - and the last that what it changed was run by
 hand. They are ticked on the release page once they hold, so the fact lives in

@@ -9,3 +9,10 @@ the engine does not know, an installer named without [post.install]. A
 repository whose workflows put releases out and that has no release.toml
 gets a warning: the engine cannot release it, and every release is done by
 hand again. `lyrn new` writes the file for every form.
+
+Where ci.yml puts the release out in one pass, release.toml, ci.yml and
+publish.yml tell one story between them, and each can be right alone while
+the release is wrong: a publish.yml that waits for a pushed tag, when a tag
+pushed with the workflow's own token starts nothing; a release.yml left
+behind that makes the page a second time; an archive promised and never
+packed. None of it shows before the tag is out, so the check says it first.
