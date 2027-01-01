@@ -62,9 +62,9 @@ docs.yml
   ✗ build failed at "Build", 3s
   - deploy - needs build, which did not pass
 
-publish.yml - not started: it starts on a pushed tag, not a branch
+publish.yml - not started: it starts on workflow_dispatch, not on a push
 
-release.yml - not started: it starts on a pushed tag, not a branch
+rerun.yml - not started: it starts on workflow_run, not on a push
 
 1 job failed, 2 jobs passed, 1 job could not run here, 1 not run here in 58s
   ✗ docs.yml: build (at "Build")
@@ -89,9 +89,9 @@ where the repository lives reads GitHub's address, as on CI.
 **The workflows a push starts.** A workflow runs when a push of the branch
 checked out would start it: `on: push` with its `branches`, `branches-ignore`,
 `paths` and `paths-ignore` read the way GitHub reads them, against the files
-the commits not yet pushed change. A workflow that starts only on a tag - the
-release, the publish - never runs here, nor does one that starts only on a pull
-request, a schedule or by hand. `--list` says what would run and why the rest
+the commits not yet pushed change. A workflow that starts only on a tag never
+runs here, nor does one that starts only on a pull request, a schedule or by
+hand, as the publish does. `--list` says what would run and why the rest
 would not, and runs nothing; naming jobs runs only those.
 
 **The rows of this system.** A matrix is expanded by GitHub's rules - the
@@ -102,6 +102,12 @@ steps on another system are left to CI and counted in one line. A job CI runs
 only on another system - msrv and audit jobs usually live on Linux - runs here
 all the same, marked as crossed: they are where red CI comes from, and they
 seldom care which system builds them.
+
+A matrix may be an expression - `os: ${{ fromJSON(needs.plan.outputs.os) }}`,
+the list an earlier job hands on. It is read as a push would leave it before
+any step has run, which is enough where the job decides by the event; a list
+only a step can make is said to be computed when the workflow runs, and its job
+is left to CI.
 
 **The steps, as a runner runs them.** Each `run:` script is written to a file
 and started in the shell a runner would use, the way it would start it: bash
@@ -127,6 +133,7 @@ for what it does rather than run:
 | `actions/setup-node`, `pnpm/action-setup` | The installed version beside the one the job asks for; a job naming only a major gets the newest of it on CI |
 | `EmbarkStudios/cargo-deny-action` | `cargo deny` with the action's inputs, when cargo-deny is installed |
 | `actions/cache`, `Swatinem/rust-cache` | Nothing: the copy keeps its build |
+| `lacodda/furca` | Nothing: `furca release due` is not asked here. A release commit is checked as any other, and no job that packs or publishes runs |
 | `./` - an action of the repository's own | Run, when it is a composite one: see below |
 | anything else | Not run - only GitHub runs it |
 
@@ -158,8 +165,8 @@ step pins.
 ## What never runs here
 
 A step whose script publishes past this machine - `cargo publish`,
-`npm publish`, `pnpm publish`, `git push`, `gh release`, `docker push` and
-their like - is never run, nor is one that changes the system: `sudo`, `apt`,
+`npm publish`, `pnpm publish`, `git push`, `gh release`, `docker push`,
+`furca release` and their like - is never run, nor is one that changes the system: `sudo`, `apt`,
 `brew install`. A container job and a reusable workflow are only GitHub's. A
 job's `services:` are not started; its steps reach whatever answers where they
 look, and the run says so.

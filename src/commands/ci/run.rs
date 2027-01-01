@@ -23,6 +23,8 @@ pub struct Context {
     pub head: String,
     pub branch: String,
     pub slug: Option<String>,
+    /// The `github` context every job of the push reads.
+    pub push: Vec<(String, Value)>,
 }
 
 /// How a row of a job ended.
@@ -141,7 +143,7 @@ fn jobs(n: usize) -> String {
 }
 
 /// The jobs in an order their `needs` allow, otherwise as written.
-fn in_order<'a>(jobs: &[Job<'a>]) -> Vec<&'a str> {
+pub fn in_order<'a>(jobs: &[Job<'a>]) -> Vec<&'a str> {
     let mut done: Vec<&str> = Vec::new();
     while done.len() < jobs.len() {
         let before = done.len();
@@ -149,7 +151,7 @@ fn in_order<'a>(jobs: &[Job<'a>]) -> Vec<&'a str> {
             if done.contains(&job.id) {
                 continue;
             }
-            if needs(job).iter().all(|n| done.contains(&n.as_str()) || !jobs.iter().any(|j| j.id == n)) {
+            if job.needs().iter().all(|n| done.contains(&n.as_str()) || !jobs.iter().any(|j| j.id == n)) {
                 done.push(job.id);
             }
         }
@@ -161,16 +163,9 @@ fn in_order<'a>(jobs: &[Job<'a>]) -> Vec<&'a str> {
     done
 }
 
-fn needs(job: &Job) -> Vec<String> {
-    match &job.doc["needs"] {
-        Yaml::Array(items) => items.iter().filter_map(scalar).collect(),
-        other => scalar(other).into_iter().collect(),
-    }
-}
-
 /// A job this one needs that ran and did not pass.
 fn unmet(job: &Job, results: &[(String, &'static str, Value)]) -> Option<String> {
-    needs(job)
+    job.needs()
         .into_iter()
         .find(|need| results.iter().any(|(id, result, _)| id == need && *result != "success"))
 }
@@ -565,7 +560,12 @@ fn screen(script: &str) -> Option<&'static str> {
     .expect("a valid pattern");
     let system =
         Regex::new(r"(?m)^\s*(?:sudo\s|apt-get\s|apt\s|brew\s+install|choco\s+install|winget\s+install|snap\s+install|dnf\s|yum\s)").expect("a valid pattern");
-    if publishes.is_match(script) {
+    // Asked by the first job of a release's pass. Its answer here would only
+    // turn on the steps that pack and publish.
+    let release = Regex::new(r"(?m)\bfurca\s+release\s+(?:due|run|resume)\b").expect("a valid pattern");
+    if release.is_match(script) {
+        Some("a release is GitHub's to put out - lyrn ci checks the commit as any other")
+    } else if publishes.is_match(script) {
         Some("publishes past this machine - lyrn ci never runs that")
     } else if system.is_match(script) {
         Some("changes the system (packages, sudo) - not done here")
@@ -816,6 +816,7 @@ fn action(context: &Context, step: &Step, uses: &str, scope: &Scope, state: &mut
                 ))
             }
         }
+        "lacodda/furca" => Outcome::Read("furca is asked about a release, and this run puts none out".to_string()),
         _ if base.starts_with("actions/setup-") => Outcome::Read(format!("{} as installed here", base.trim_start_matches("actions/setup-"))),
         _ => Outcome::Skip("an action only GitHub runs".to_string()),
     }

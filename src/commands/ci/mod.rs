@@ -107,6 +107,8 @@ pub fn run(args: CiArgs) -> Result<bool, Box<dyn Error>> {
         )
     })?;
     let branch = branch(&git);
+    let slug = crate::repo::origin_repo(&root);
+    let push = push(&branch, &head, slug.as_deref());
     let changed = changed_files(&git);
     let workflows = committed_workflows(&git)?;
     if workflows.is_empty() {
@@ -118,7 +120,7 @@ pub fn run(args: CiArgs) -> Result<bool, Box<dyn Error>> {
         .into_iter()
         .map(|workflow| {
             let start = workflow.starts_on_push(&branch, changed.as_deref());
-            let rows = if start == Start::Yes { rows(&workflow) } else { Vec::new() };
+            let rows = if start == Start::Yes { rows(&workflow, &push) } else { Vec::new() };
             Planned { workflow, start, rows }
         })
         .collect();
@@ -151,7 +153,6 @@ pub fn run(args: CiArgs) -> Result<bool, Box<dyn Error>> {
         step!("The work tree has changes the commit does not: CI sees the commit, and so does this run.");
     }
 
-    let slug = crate::repo::origin_repo(&root);
     let origin = git.run(&["remote", "get-url", "origin"]).map(|s| s.trim().to_string());
     let work = copy::work_dir(&root);
     let checkout = copy::prepare(&root, &work, &head, origin.as_deref())?;
@@ -162,6 +163,7 @@ pub fn run(args: CiArgs) -> Result<bool, Box<dyn Error>> {
         head,
         branch,
         slug,
+        push,
     };
     Ok(run::all(&context, &plan))
 }
@@ -210,10 +212,92 @@ fn committed_workflows(git: &Git) -> Result<Vec<Workflow>, Box<dyn Error>> {
     Ok(workflows)
 }
 
+/// The `github` context of a push of `head` to `branch`.
+fn push(branch: &str, head: &str, slug: Option<&str>) -> Vec<(String, Value)> {
+    let owner = slug.and_then(|s| s.split('/').next()).unwrap_or_default();
+    [
+        ("event_name", Value::string("push")),
+        ("ref", Value::string(format!("refs/heads/{branch}"))),
+        ("ref_name", Value::string(branch)),
+        ("ref_type", Value::string("branch")),
+        ("sha", Value::string(head)),
+        ("repository", Value::string(slug.unwrap_or_default())),
+        ("repository_owner", Value::string(owner)),
+        ("server_url", Value::string("https://github.com")),
+        ("head_ref", Value::string("")),
+        ("base_ref", Value::string("")),
+        ("workflow", Value::string("")),
+        ("run_id", Value::string("0")),
+        ("run_number", Value::string("0")),
+        ("run_attempt", Value::string("1")),
+        ("actor", Value::string("")),
+        ("event", Value::object(Vec::<(String, Value)>::new())),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_string(), value))
+    .collect()
+}
+
+/// What the jobs hand on before any step has run: the `needs` a matrix and a
+/// `runs-on` are read with. A job that says which systems the others take says
+/// it of a push by the event alone; what only a step can say comes out empty.
+fn handed_on(workflow: &Workflow, push: &[(String, Value)]) -> Value {
+    let jobs = workflow.jobs();
+    let mut known: Vec<(String, Value)> = Vec::new();
+    for id in run::in_order(&jobs) {
+        let Some(job) = jobs.iter().find(|j| j.id == id) else { continue };
+        let scope = Scope::new()
+            .with("github", Value::object(push.iter().cloned()))
+            .with("needs", Value::Object(known.clone()))
+            .with("steps", Value::object(Vec::<(String, Value)>::new()));
+        let outputs = job.doc["outputs"]
+            .as_hash()
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, value)| {
+                let value = expr::interpolate(&workflows::scalar(value)?, &scope).unwrap_or_default();
+                Some((workflows::scalar(name)?, Value::string(value)))
+            })
+            .collect();
+        known.push((
+            id.to_string(),
+            Value::object([("result", Value::string("success")), ("outputs", Value::Object(outputs))]),
+        ));
+    }
+    Value::Object(known)
+}
+
+/// The jobs of a workflow that a push of `branch` runs on `os`. A job whose
+/// matrix, runner or condition only the run itself knows is not among them.
+pub fn jobs_on(workflow: &Workflow, branch: &str, os: Os) -> Vec<String> {
+    if workflow.starts_on_push(branch, None) != Start::Yes {
+        return Vec::new();
+    }
+    let push = push(branch, "", None);
+    let scope = Scope::new()
+        .with("github", Value::object(push.iter().cloned()))
+        .with("needs", handed_on(workflow, &push));
+    workflow
+        .jobs()
+        .into_iter()
+        .filter(|job| expr::condition(workflows::scalar(&job.doc["if"]).as_deref(), &scope).unwrap_or(false))
+        .filter(|job| {
+            workflows::combinations(job.doc, &scope).unwrap_or_default().iter().any(|combination| {
+                let scope = scope.clone().with("matrix", workflows::matrix_value(combination));
+                runs_on(&job.doc["runs-on"], &scope).as_deref().and_then(Os::of_label) == Some(os)
+            })
+        })
+        .map(|job| job.id.to_string())
+        .collect()
+}
+
 /// Every row of every job, and whether it runs here.
-fn rows(workflow: &Workflow) -> Vec<Row> {
+fn rows(workflow: &Workflow, push: &[(String, Value)]) -> Vec<Row> {
     let here = Os::here();
     let mut rows = Vec::new();
+    let planning = Scope::new()
+        .with("github", Value::object(push.iter().cloned()))
+        .with("needs", handed_on(workflow, push));
     for job in workflow.jobs() {
         let skip_all = if job.uses.is_some() {
             Some("calls a reusable workflow, which only GitHub runs".to_string())
@@ -222,7 +306,7 @@ fn rows(workflow: &Workflow) -> Vec<Row> {
         } else {
             None
         };
-        let combinations = match workflows::combinations(job.doc) {
+        let combinations = match workflows::combinations(job.doc, &planning) {
             Ok(combinations) => combinations,
             Err(reason) => {
                 rows.push(Row {
@@ -240,7 +324,7 @@ fn rows(workflow: &Workflow) -> Vec<Row> {
         let mut job_rows: Vec<Row> = combinations
             .into_iter()
             .map(|combination| {
-                let scope = Scope::new().with("matrix", workflows::matrix_value(&combination));
+                let scope = planning.clone().with("matrix", workflows::matrix_value(&combination));
                 let label = runs_on(&job.doc["runs-on"], &scope);
                 let (os, skip) = match label.as_deref().and_then(Os::of_label) {
                     Some(os) => (os, None),
@@ -350,30 +434,10 @@ pub fn elsewhere(rows: &[Row]) -> Option<String> {
 
 /// The scope a job's expressions read: what GitHub would give them on a push.
 pub fn job_scope(context: &run::Context, row: &Row, temp: &Path) -> Scope {
-    let reference = format!("refs/heads/{}", context.branch);
-    let github = Value::object([
-        ("event_name", Value::string("push")),
-        ("ref", Value::string(&reference)),
-        ("ref_name", Value::string(&context.branch)),
-        ("ref_type", Value::string("branch")),
-        ("sha", Value::string(&context.head)),
-        ("repository", Value::string(context.slug.clone().unwrap_or_default())),
-        (
-            "repository_owner",
-            Value::string(context.slug.as_deref().and_then(|s| s.split('/').next()).unwrap_or_default()),
-        ),
-        ("workspace", Value::string(context.checkout.display().to_string())),
-        ("server_url", Value::string("https://github.com")),
-        ("head_ref", Value::string("")),
-        ("base_ref", Value::string("")),
-        ("workflow", Value::string("")),
-        ("job", Value::string(&row.job)),
-        ("run_id", Value::string("0")),
-        ("run_number", Value::string("0")),
-        ("run_attempt", Value::string("1")),
-        ("actor", Value::string("")),
-        ("event", Value::object(Vec::<(String, Value)>::new())),
-    ]);
+    let github = Value::object(context.push.iter().cloned().chain([
+        ("workspace".to_string(), Value::string(context.checkout.display().to_string())),
+        ("job".to_string(), Value::string(&row.job)),
+    ]));
     let runner = Value::object([
         ("os", Value::string(row.os.name())),
         ("arch", Value::string(if cfg!(target_arch = "aarch64") { "ARM64" } else { "X64" })),
@@ -399,7 +463,8 @@ mod tests {
 
     fn rows_of(yaml: &str) -> Vec<(String, Option<String>, bool)> {
         let workflow = workflows::parse("ci.yml", yaml.to_string()).unwrap();
-        rows(&workflow).into_iter().map(|r| (r.title, r.skip, r.crossed)).collect()
+        let push = push("main", "0123456", Some("owner/repo"));
+        rows(&workflow, &push).into_iter().map(|r| (r.title, r.skip, r.crossed)).collect()
     }
 
     #[test]
@@ -414,6 +479,30 @@ mod tests {
             Os::Mac => "check (macos-latest)",
         };
         assert_eq!(here, [label]);
+    }
+
+    /// The first job of a release's pass names the systems, and a push that
+    /// releases nothing is one it names them for without running a step.
+    #[test]
+    fn systems_another_job_names_are_read_for_a_push() {
+        let yaml = "on: push\njobs:\n  plan:\n    runs-on: ubuntu-latest\n    outputs:\n      due: ${{ steps.due.outputs.due }}\n      os: >-\n        ${{ (steps.due.outputs.due == 'true' || github.event_name == 'schedule')\n        && '[\"ubuntu-latest\", \"windows-latest\", \"macos-latest\"]'\n        || '[\"ubuntu-latest\", \"windows-latest\"]' }}\n    steps:\n      - run: echo due\n        id: due\n  check:\n    needs: plan\n    runs-on: >-\n      ${{ matrix.os == 'macos-latest' && needs.plan.outputs.due == 'true'\n      && contains(fromJSON('[\"1\", \"3\"]'), github.run_attempt) && 'macos-26-intel' || matrix.os }}\n    strategy:\n      matrix:\n        os: ${{ fromJSON(needs.plan.outputs.os) }}\n    steps:\n      - run: cargo test\n";
+        let titles: Vec<String> = rows_of(yaml).into_iter().map(|(title, _, _)| title).collect();
+        assert_eq!(titles, ["plan", "check (ubuntu-latest)", "check (windows-latest)"]);
+
+        let workflow = workflows::parse("ci.yml", yaml.to_string()).unwrap();
+        assert_eq!(jobs_on(&workflow, "main", Os::Windows), ["check"]);
+        assert!(jobs_on(&workflow, "main", Os::Mac).is_empty());
+        let every_push = yaml.replace("|| '[\"ubuntu-latest\", \"windows-latest\"]' }}", "|| '[\"macos-latest\"]' }}");
+        assert_ne!(every_push, yaml);
+        let workflow = workflows::parse("ci.yml", every_push).unwrap();
+        assert_eq!(jobs_on(&workflow, "main", Os::Mac), ["check"]);
+
+        // What only a step can say is not guessed at.
+        let by_a_step = yaml.replace("needs.plan.outputs.os)", "needs.plan.outputs.due)");
+        let rows = rows_of(&by_a_step);
+        let (title, skip, _) = &rows[1];
+        assert_eq!(title, "check");
+        assert_eq!(skip.as_deref(), Some("`matrix.os` is computed when the workflow runs"));
     }
 
     /// A job CI pins to one system still runs here when it has no row for

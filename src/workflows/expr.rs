@@ -106,6 +106,19 @@ impl Value {
         }
     }
 
+    /// The value as YAML would write it: a matrix an expression came to.
+    pub fn to_yaml(&self) -> Yaml {
+        match self {
+            Value::Null => Yaml::Null,
+            Value::Bool(b) => Yaml::Boolean(*b),
+            Value::Number(n) if n.fract() == 0.0 && n.abs() < 1e15 => Yaml::Integer(*n as i64),
+            Value::Number(n) => Yaml::Real(n.to_string()),
+            Value::String(s) => Yaml::String(s.clone()),
+            Value::Array(items) => Yaml::Array(items.iter().map(Value::to_yaml).collect()),
+            Value::Object(fields) => Yaml::Hash(fields.iter().map(|(k, v)| (Yaml::String(k.clone()), v.to_yaml())).collect()),
+        }
+    }
+
     fn from_json(json: &serde_json::Value) -> Value {
         match json {
             serde_json::Value::Null => Value::Null,

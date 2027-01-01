@@ -15,7 +15,7 @@ use std::path::Path;
 use regex::Regex;
 use yaml_rust2::{Yaml, YamlLoader};
 
-use self::expr::Value;
+use self::expr::{Scope, Value};
 
 /// One workflow file.
 pub struct Workflow {
@@ -39,6 +39,16 @@ pub struct Job<'a> {
     pub shell: Option<&'a str>,
     /// The job as written, for what only running it needs.
     pub doc: &'a Yaml,
+}
+
+impl Job<'_> {
+    /// The jobs it waits for, as `needs` names them.
+    pub fn needs(&self) -> Vec<String> {
+        match &self.doc["needs"] {
+            Yaml::Array(items) => items.iter().filter_map(scalar).collect(),
+            other => scalar(other).into_iter().collect(),
+        }
+    }
 }
 
 /// A step of a job.
@@ -154,16 +164,37 @@ impl Workflow {
         &self.doc
     }
 
+    /// What starts it. `on` is a word to YAML 1.2 and a boolean to 1.1; a file
+    /// written for either is read.
+    fn on(&self) -> &Yaml {
+        match &self.doc["on"] {
+            Yaml::BadValue => self.doc.as_hash().and_then(|h| h.get(&Yaml::Boolean(true))).unwrap_or(&Yaml::BadValue),
+            on => on,
+        }
+    }
+
+    /// Whether `event` starts it, whatever the event is held to.
+    pub fn starts_on(&self, event: &str) -> bool {
+        match self.on() {
+            Yaml::String(one) => one == event,
+            Yaml::Array(events) => events.iter().any(|e| e.as_str() == Some(event)),
+            Yaml::Hash(events) => events.contains_key(&Yaml::String(event.to_string())),
+            _ => false,
+        }
+    }
+
+    /// Whether a pushed tag starts it: `on: push` names tags, or holds the
+    /// push to no branch.
+    pub fn starts_on_a_tag(&self) -> bool {
+        let push = &self.on()["push"];
+        self.starts_on("push") && (!push["tags"].is_badvalue() || push["branches"].is_badvalue() && push["branches-ignore"].is_badvalue())
+    }
+
     /// Whether pushing `branch` starts the workflow, given the files the push
     /// changes - `None` when they are not known, which no path filter can
     /// then rule out.
     pub fn starts_on_push(&self, branch: &str, changed: Option<&[String]>) -> Start {
-        // `on` is a word to YAML 1.2 and a boolean to 1.1; a file written for
-        // either is read.
-        let on = match &self.doc["on"] {
-            Yaml::BadValue => self.doc.as_hash().and_then(|h| h.get(&Yaml::Boolean(true))).unwrap_or(&Yaml::BadValue),
-            on => on,
-        };
+        let on = self.on();
         let push = match on {
             Yaml::String(event) if event == "push" => &Yaml::Null,
             Yaml::Array(events) if events.iter().any(|e| e.as_str() == Some("push")) => &Yaml::Null,
@@ -198,6 +229,37 @@ impl Workflow {
         }
         Start::Yes
     }
+}
+
+/// A workflow's text with `workflow_dispatch` among what starts it, and nothing
+/// else touched; `None` where `on:` is written in a way this cannot add to.
+pub fn with_dispatch(text: &str) -> Option<String> {
+    const EVENT: &str = "workflow_dispatch";
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let at = lines.iter().position(|line| line.starts_with("on:"))?;
+    let end = if lines[at].ends_with("\r\n") { "\r\n" } else { "\n" };
+    let value = lines[at]["on:".len()..].trim();
+    let mut out: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    if value.is_empty() || value.starts_with('#') {
+        let inside = |line: &&str| line.trim().is_empty() || line.starts_with([' ', '#']);
+        let block = lines[at + 1..].iter().take_while(|line| inside(line)).count();
+        let last = lines[at + 1..=at + block].iter().rposition(|line| line.starts_with(' '))?;
+        let indent: String = lines[at + 1..]
+            .iter()
+            .find(|line| line.starts_with(' ') && !line.trim_start().starts_with('#'))?
+            .chars()
+            .take_while(|c| *c == ' ')
+            .collect();
+        out.insert(at + 1 + last + 1, format!("{indent}{EVENT}:{end}"));
+    } else if let Some(events) = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+        out[at] = format!("on: [{}, {EVENT}]{end}", events.trim());
+    } else if value.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+        out[at] = format!("on: [{value}, {EVENT}]{end}");
+    } else {
+        return None;
+    }
+    let text = out.concat();
+    parse("", text.clone()).ok().filter(|w| w.starts_on(EVENT)).map(|_| text)
 }
 
 /// An action a repository keeps beside its workflows, as `uses: ./path`
@@ -330,11 +392,15 @@ pub type Combination = Vec<(String, Yaml)>;
 /// matrix's lists, less what `exclude` names, with each `include` merged into
 /// every original combination it does not contradict - or added as one of
 /// its own when it fits none. A job without a matrix runs once.
-pub fn combinations(job: &Yaml) -> Result<Vec<Combination>, String> {
-    let matrix = match &job["strategy"]["matrix"] {
+///
+/// A matrix, or a list of one, may be an expression: `scope` is what it reads,
+/// and one that reads more than that has no combinations to tell.
+pub fn combinations(job: &Yaml, scope: &Scope) -> Result<Vec<Combination>, String> {
+    let written = &job["strategy"]["matrix"];
+    let matrix = computed(written, scope).ok_or("its matrix is computed when the workflow runs")?;
+    let matrix = match &matrix {
         Yaml::BadValue | Yaml::Null => return Ok(vec![Vec::new()]),
         Yaml::Hash(matrix) => matrix,
-        Yaml::String(text) if text.contains("${{") => return Err("its matrix is computed when the workflow runs".to_string()),
         _ => return Err("its matrix is not a mapping".to_string()),
     };
     let mut base: Vec<Combination> = vec![Vec::new()];
@@ -344,10 +410,9 @@ pub fn combinations(job: &Yaml) -> Result<Vec<Combination>, String> {
         if key == "include" || key == "exclude" {
             continue;
         }
-        let values = match values {
-            Yaml::Array(values) => values.clone(),
-            Yaml::String(text) if text.contains("${{") => return Err(format!("`matrix.{key}` is computed when the workflow runs")),
-            other => vec![other.clone()],
+        let values = match computed(values, scope).ok_or_else(|| format!("`matrix.{key}` is computed when the workflow runs"))? {
+            Yaml::Array(values) => values,
+            other => vec![other],
         };
         keys.push(key.clone());
         base = base
@@ -362,28 +427,28 @@ pub fn combinations(job: &Yaml) -> Result<Vec<Combination>, String> {
             })
             .collect();
     }
-    let entries = |name: &str| -> Vec<Combination> {
-        matrix
-            .get(&Yaml::String(name.to_string()))
-            .and_then(Yaml::as_vec)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Yaml::as_hash)
-                    .map(|entry| entry.iter().filter_map(|(k, v)| Some((scalar(k)?, v.clone()))).collect())
-                    .collect()
-            })
-            .unwrap_or_default()
+    let entries = |name: &str| -> Result<Vec<Combination>, String> {
+        let Some(written) = matrix.get(&Yaml::String(name.to_string())) else {
+            return Ok(Vec::new());
+        };
+        let items = computed(written, scope).ok_or_else(|| format!("`matrix.{name}` is computed when the workflow runs"))?;
+        Ok(items
+            .as_vec()
+            .into_iter()
+            .flatten()
+            .filter_map(Yaml::as_hash)
+            .map(|entry| entry.iter().filter_map(|(k, v)| Some((scalar(k)?, v.clone()))).collect())
+            .collect())
     };
     if keys.is_empty() {
-        let included = entries("include");
+        let included = entries("include")?;
         return Ok(if included.is_empty() { vec![Vec::new()] } else { included });
     }
-    for exclude in entries("exclude") {
+    for exclude in entries("exclude")? {
         base.retain(|combination| !exclude.iter().all(|(k, v)| lookup(combination, k).is_some_and(|c| same(c, v))));
     }
     let mut added: Vec<Combination> = Vec::new();
-    for include in entries("include") {
+    for include in entries("include")? {
         let mut merged = false;
         for combination in &mut base {
             let fits = include
@@ -405,6 +470,16 @@ pub fn combinations(job: &Yaml) -> Result<Vec<Combination>, String> {
     }
     base.extend(added);
     Ok(base)
+}
+
+/// A value as written, or - when what is written is one expression - what it
+/// comes to; none when it reads something the scope does not have.
+fn computed(value: &Yaml, scope: &Scope) -> Option<Yaml> {
+    let Some(text) = value.as_str().map(str::trim).filter(|t| t.contains("${{")) else {
+        return Some(value.clone());
+    };
+    let expression = text.strip_prefix("${{")?.strip_suffix("}}").filter(|inner| !inner.contains("${{"))?;
+    expr::evaluate(expression, scope).ok().map(|value| value.to_yaml())
 }
 
 fn lookup<'a>(combination: &'a Combination, key: &str) -> Option<&'a Yaml> {
@@ -491,7 +566,7 @@ pub fn directories(dir: &str, job: &Job) -> Option<Vec<String>> {
     if !dir.contains("${{") {
         return normalize_dir(dir).map(|d| vec![d]);
     }
-    let combinations = combinations(job.doc).ok()?;
+    let combinations = combinations(job.doc, &Scope::new()).ok()?;
     let mut dirs = Vec::new();
     for combination in &combinations {
         let scope = expr::Scope::new().with("matrix", matrix_value(combination));
@@ -592,7 +667,7 @@ jobs:
 
     fn matrix(yaml: &str) -> Vec<String> {
         let doc = &YamlLoader::load_from_str(yaml).unwrap()[0];
-        combinations(doc)
+        combinations(doc, &Scope::new())
             .unwrap()
             .iter()
             .map(|c| {
@@ -643,7 +718,18 @@ jobs:
     #[test]
     fn a_matrix_known_only_at_run_time_is_said_so() {
         let doc = &YamlLoader::load_from_str("strategy:\n  matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}\n").unwrap()[0];
-        assert!(combinations(doc).is_err());
+        assert!(combinations(doc, &Scope::new()).is_err());
+        // Known now: what the job it waits for handed on.
+        let plan = Value::object([(
+            "plan",
+            Value::object([(
+                "outputs",
+                Value::object([("matrix", Value::string(r#"{"os": ["ubuntu"], "include": [{"os": "windows", "level": 2}]}"#))]),
+            )]),
+        )]);
+        let known = combinations(doc, &Scope::new().with("needs", plan)).unwrap();
+        assert_eq!(known.len(), 2);
+        assert_eq!(lookup(&known[1], "level"), Some(&Yaml::Integer(2)));
     }
 
     #[test]
