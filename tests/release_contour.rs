@@ -356,7 +356,9 @@ fn no_push_asks_for_macos() {
         let listed = String::from_utf8(out.stdout).unwrap();
         assert!(out.status.success(), "{form}: {}", String::from_utf8_lossy(&out.stderr));
         assert!(listed.contains("ci.yml") && !listed.contains("computed when"), "{form}: {listed}");
-        assert!(!listed.to_lowercase().contains("macos"), "{form}: {listed}");
+        // By the runner a job asks for: on a Mac every line says "run on macOS".
+        let asks = ["macos-", "a macos job"].iter().any(|word| listed.to_lowercase().contains(word));
+        assert!(!asks, "{form}: {listed}");
     }
 }
 
