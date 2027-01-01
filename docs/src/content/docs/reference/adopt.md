@@ -92,7 +92,7 @@ The tree shown before writing says which files are kept and why:
 
 ```console
 $ lyrn adopt --dry-run
-Would add 21 files to `.` as a `cli` project; 3 of its standard are already there:
+Would add 22 files to `.` as a `cli` project; 3 of its standard are already there:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/
@@ -102,6 +102,7 @@ Would add 21 files to `.` as a `cli` project; 3 of its standard are already ther
   │   ├── workflows/
   │   │   ├── audit.yml
   │   │   ├── ci.yml
+  │   │   ├── rerun.yml
   │   │   └── shopfronts.yml
   │   └── pull_request_template.md
   ├── docs/

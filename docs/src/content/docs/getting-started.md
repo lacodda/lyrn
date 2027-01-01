@@ -68,7 +68,7 @@ them for its own. For what comes once the project exists - `lyrn doctor`,
 
 ```console
 $ lyrn new demo-app --accent kilna
-Created 49 files in `demo-app`.
+Created 53 files in `demo-app`.
 Installing dependencies... done
 Starting the repository... done
 Staging the first commit... done
@@ -101,7 +101,7 @@ Nothing has to be written to find out what would be:
 
 ```console
 $ lyrn new demo-app --dry-run
-Would create 49 files in `demo-app`:
+Would create 53 files in `demo-app`:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/

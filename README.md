@@ -27,7 +27,7 @@ made, and made the same way for every product on the line.
 <!-- snap -->
 ```console
 $ lyrn new demo-app --accent kilna --yes
-Created 49 files in `demo-app`.
+Created 53 files in `demo-app`.
 Wearing the mark of kilna, every raster drawn from it.
 Installing dependencies... done
 Starting the repository... done
@@ -45,9 +45,9 @@ Then `lyrn repo` puts it on GitHub, kept the way the project says.
 ```console
 $ cd demo-app && pnpm lint
 > eslint . && tsc --noEmit && pnpm registry && pnpm test
-registry: 1 copy matches dowel-ui 1.1.0
- Test Files  2 passed (2)
-      Tests  3 passed (3)
+registry: 2 copies match dowel-ui 1.6.1
+ Test Files  3 passed (3)
+      Tests  4 passed (4)
 ```
 
 That gate is the same one CI runs, so a green terminal means a green pull
@@ -56,27 +56,28 @@ request.
 <!-- snap -->
 ```console
 $ lyrn doctor
-lyrn doctor: ~/demo-app, a `spa` project on standard 2026.11.6
+lyrn doctor: ~/demo-app, a `spa` project on standard 2027.1
 
-✓ standard   all 21 files of the `spa` standard
+✓ standard   all 24 files of the `spa` standard
 ✓ readme     the longest block is 18 words, in 25 lines
 ✓ changelog  no release yet
 ✓ mark       a mark of its own
-✓ assets     three levels in assets/, 3 copies and icons in place
+✓ assets     three levels in assets/, 4 copies and icons in place
 - turnout    no turnout.json
-✓ language   48 text files in English, translations in their places
-✓ private    nothing from this computer in 48 text files
-✓ case       52 tracked files, no two named alike but for case
+✓ language   53 text files in English, translations in their places
+✓ private    nothing from this computer in 53 text files
+✓ case       57 tracked files, no two named alike but for case
 ✓ actions    10 actions in 4 workflows, none retired or behind the standard
 - msrv       not a Rust project
 ✓ node       pnpm 10 and Node 22+ across 1 project
 ✓ audit      1 lockfile audited
+- next       no `next` branch: one line of versions
 ✓ ai-traces  no assistant files tracked or in the history, no stamps, .gitignore keeps them out
 ✓ authors    1 commit, all by Kirill Lakhtachev <lahtachev@gmail.com>
 ✓ identity   commits as `Kirill Lakhtachev <lahtachev@gmail.com>`, the global identity; the global excludes file keeps assistant files out
 - line       the line's registry was not read - rigger is not installed here
 
-14 passed, 3 not applicable
+14 passed, 4 not applicable
 stack: node 22 · pnpm 10.34.9 · actions on the standard · updated yesterday
 ```
 

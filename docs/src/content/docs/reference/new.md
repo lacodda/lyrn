@@ -59,7 +59,7 @@ tree. With someone at the terminal, lyrn shows it and asks before writing:
 ```console
 $ lyrn new demo-app --accent kilna
 
-Will create 49 files in `demo-app`:
+Will create 53 files in `demo-app`:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/
