@@ -174,6 +174,9 @@ pub fn build_context(wanted: &Wanted, native: &Native, origin: &Origin, interact
         // A Rust crate name cannot contain a hyphen where it is used as an
         // identifier, which the Tauri shell does: `my_app::run()`.
         .set("lib_name", args.name.replace('-', "_"))
+        // What the build leaves is called: the project's name, unless its form
+        // says otherwise below.
+        .set("bin_name", args.name)
         // Environment variables are shouted and hyphen-free: `MY_TOOL_VERSION`.
         .set("env_prefix", args.name.to_uppercase().replace('-', "_"))
         // Measured, not assumed: a number that is wrong is worse than absent,

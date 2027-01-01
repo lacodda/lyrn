@@ -1,0 +1,303 @@
+name: CI
+
+on:
+  push:
+    # `next` holds the next major version, and its early builds go out from it.
+    branches: [main, next]
+    paths-ignore: ['docs/**']
+  pull_request:
+    paths-ignore: ['docs/**']
+  # Once a day, macOS with it.
+  schedule:
+    - cron: '17 6 * * *'
+  # A run GitHub lost cannot be started again; this starts another on the same
+  # commit.
+  workflow_dispatch:
+
+# A pull request is checked as it is now. A commit on a branch is checked to the
+# end whatever comes after it: it may be a release, and one cut short looks like
+# a branch nobody checked.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+# One pass from a release commit to the release: the commit that carries a new
+# number is checked here, and when all of it is green the last job tags it and
+# puts the release out. Any other commit is only checked.
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+      version: ${{ steps.due.outputs.version }}
+      tag: ${{ steps.due.outputs.tag }}
+      early: ${{ steps.due.outputs.early }}
+      # GitHub has few machines with macOS, and a push has waited an hour for
+      # one: they take a release, the daily run and whoever asks by hand. An
+      # early build is not made for them.
+      os: >-
+        ${{ (steps.due.outputs.due == 'true' && steps.due.outputs.early != 'true'
+        || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+        || '["ubuntu-latest", "windows-latest"]' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Back past the last release commit, which says whose number it is.
+          fetch-depth: 100
+      # Without a release.toml nothing here is released, only checked.
+      - uses: lacodda/furca@v0.22.0
+        if: hashFiles('release.toml') != ''
+      # A number no tag has, a release commit that says it, and nothing of the
+      # next version since: so a fix pushed over a red release goes out under
+      # the same number, and work on what comes next never does.
+      - name: Is a release due
+        id: due
+        if: hashFiles('release.toml') != ''
+        run: furca release due
+
+  check:
+    name: ${{ matrix.os }}
+    needs: plan
+    # GitHub's arm64 machines have a queue that a release has stood in for half
+    # an hour, and its Intel ones are free: a release takes one of those, which
+    # builds for arm64 as well, and a run started again takes the other kind.
+    # The daily run is on arm64, which is what the archive is for.
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest' && needs.plan.outputs.due == 'true'
+      && contains(fromJSON('["1", "3", "5"]'), github.run_attempt) && 'macos-26-intel' || matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
+    steps:
+      - uses: actions/checkout@v7
+      # One archive for every Linux, linked statically: built against this
+      # runner's C library, it would ask a machine for one as new. Checked as it
+      # goes out, so the target is every step's below.
+      - name: Build for any Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          echo "CARGO_BUILD_TARGET=x86_64-unknown-linux-musl" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+      # What the build needs besides Rust - protoc, NASM - if the repository says.
+      - if: hashFiles('.github/actions/prepare/action.yml') != ''
+        uses: ./.github/actions/prepare
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        run: cargo test
+      - name: Build
+        run: cargo build --release ${{ runner.os == 'macOS' && '--target aarch64-apple-darwin' || '' }}
+      # What was just checked is what goes out: built once, on the machine that
+      # ran its tests.
+      - name: Pack the archive
+        if: needs.plan.outputs.due == 'true'
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          case "$RUNNER_OS" in
+            Windows) target=x86_64-pc-windows-msvc; built=target/release ;;
+            Linux) target=x86_64-unknown-linux-musl; built="target/$target/release" ;;
+            macOS) target=aarch64-apple-darwin; built="target/$target/release" ;;
+          esac
+          name="{{ bin_name }}-$TAG-$target"
+          mkdir -p "$name" archives
+          cp LICENSE README.md "$name"
+          case "$RUNNER_OS" in
+            Windows)
+              test "$(rustc -vV | sed -n 's/^host: //p')" = "$target"
+              cp "$built/{{ bin_name }}.exe" "$name"
+              7z a -tzip "archives/$name.zip" "$name" > /dev/null
+              ;;
+            Linux)
+              # Anything it is linked to is something a machine may not have.
+              file "$built/{{ bin_name }}" | grep -E 'static(ally|-pie) linked'
+              cp "$built/{{ bin_name }}" "$name"
+              tar czf "archives/$name.tar.gz" "$name"
+              ;;
+            macOS)
+              test "$(lipo -archs "$built/{{ bin_name }}")" = arm64
+              # An arm64 program with no signature does not start at all.
+              codesign --verify "$built/{{ bin_name }}"
+              cp "$built/{{ bin_name }}" "$name"
+              tar czf "archives/$name.tar.gz" "$name"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        if: needs.plan.outputs.due == 'true'
+        with:
+          name: page-${{ matrix.os }}
+          path: archives
+          if-no-files-found: error
+          retention-days: 7
+          # The archives are compressed already.
+          compression-level: 0
+
+  # rust-version is a promise to anyone running `cargo install`. Without a job
+  # that actually builds on it, the number silently rots the first time a new
+  # API is used - so read it from the manifest and hold it to it.
+  msrv:
+    name: msrv
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read rust-version from the manifest
+        id: msrv
+        run: echo "version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].rust_version')" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+      # What the build needs besides Rust - protoc, NASM - if the repository says.
+      - if: hashFiles('.github/actions/prepare/action.yml') != ''
+        uses: ./.github/actions/prepare
+      - name: Build on the declared MSRV
+        run: cargo check --all-targets
+
+  # The one check a release waits for: every job above passed, or was skipped on
+  # purpose. A rule held to the jobs themselves is held to their names, and the
+  # first matrix that changes makes GitHub wait for a job that no longer runs.
+  # `needs` alone would not do: a job whose dependency failed is skipped, and a
+  # required check that was skipped counts as passed - so this one runs always,
+  # and says.
+  ci:
+    name: ci
+    if: always()
+    needs:
+      - plan
+      - check
+      - msrv
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<< "$NEEDS")"
+          if [ -n "$failed" ]; then
+            echo "$failed"
+            exit 1
+          fi
+          echo "every job passed"
+
+  # The tag is set here and nowhere else, so it only ever names a commit this
+  # run found green.
+  publish:
+    name: publish
+    needs: [plan, ci]
+    # A fork takes the commits of this repository and not its releases.
+    if: needs.plan.outputs.due == 'true' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # To start publish.yml.
+      actions: write
+    concurrency:
+      group: publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      EARLY: ${{ needs.plan.outputs.early }}
+    steps:
+      - uses: actions/checkout@v7
+      # A fix pushed while the release commit was still being checked is a
+      # release of the same number: whichever is green first goes out. A run that
+      # stopped between the tag and the page goes on from there.
+      - name: Is it still due
+        id: still
+        run: |
+          tagged="$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)"
+          draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || true)"
+          if [ -n "$tagged" ] && { [ "$tagged" != "$GITHUB_SHA" ] || [ "$draft" = false ]; }; then
+            echo "::notice::$TAG went out from another run"
+          else
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The changelog's section for the version, as it is written there, then
+      # .github/release-notes.md: the checklist ticked once the release has been
+      # through it.
+      - name: Write the release notes
+        if: steps.still.outputs.due == 'true'
+        run: |
+          awk -v heading="## [$VERSION]" '
+            index($0, heading) == 1 { inside = 1; next }
+            inside && /^## \[/ { exit }
+            inside { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+          echo >> release-notes.md
+          cat .github/release-notes.md >> release-notes.md
+      - uses: actions/download-artifact@v8
+        if: steps.still.outputs.due == 'true'
+        with:
+          pattern: page-*
+          path: page
+          merge-multiple: true
+      # A draft until every file is on it, whole: what the page says a file is
+      # has to be what was built. A draft an earlier attempt left is not a
+      # release, and goes.
+      - name: Lay out the release page
+        if: steps.still.outputs.due == 'true'
+        run: |
+          (cd page && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          gh release delete "$TAG" --yes 2> /dev/null || true
+          gh release create "$TAG" page/* --draft --prerelease="$EARLY" --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file release-notes.md
+          (cd page && sha256sum -- *) | sort > built.txt
+          gh release view "$TAG" --json assets \
+            --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort > shown.txt
+          diff built.txt shown.txt
+      - name: Tag the commit
+        if: steps.still.outputs.due == 'true'
+        run: |
+          if [ -z "$(git ls-remote origin "refs/tags/$TAG")" ]; then
+            git -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" \
+              tag -a "$TAG" -m "$TAG"
+            git push origin "refs/tags/$TAG"
+          fi
+      # A tag pushed with the workflow's own token starts nothing, so the
+      # registries are asked for by name. They stay in a workflow of their own:
+      # each trusts publish.yml and no other file. An early build goes to none -
+      # there it would be what everybody installs.
+      - name: Send it to the registries
+        if: steps.still.outputs.due == 'true' && env.EARLY != 'true'
+        run: |
+          # The tag is seconds old, and GitHub may not know of it yet.
+          for attempt in 1 2 3 4 5; do
+            if gh workflow run publish.yml --ref "$TAG" -f tag="$TAG"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      # Last, so that a run which stopped before it can be started again. An
+      # early build is never "the latest", which is what the installers bring.
+      - name: Put the release out
+        if: steps.still.outputs.due == 'true'
+        run: |
+          if [ "$EARLY" = true ]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi

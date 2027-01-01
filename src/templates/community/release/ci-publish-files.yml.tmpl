@@ -1,0 +1,20 @@
+      - uses: actions/download-artifact@v8
+        if: steps.still.outputs.due == 'true'
+        with:
+          pattern: page-*
+          path: page
+          merge-multiple: true
+      # A draft until every file is on it, whole: what the page says a file is
+      # has to be what was built. A draft an earlier attempt left is not a
+      # release, and goes.
+      - name: Lay out the release page
+        if: steps.still.outputs.due == 'true'
+        run: |
+          (cd page && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          gh release delete "$TAG" --yes 2> /dev/null || true
+          gh release create "$TAG" page/* --draft --prerelease="$EARLY" --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file release-notes.md
+          (cd page && sha256sum -- *) | sort > built.txt
+          gh release view "$TAG" --json assets \
+            --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort > shown.txt
+          diff built.txt shown.txt

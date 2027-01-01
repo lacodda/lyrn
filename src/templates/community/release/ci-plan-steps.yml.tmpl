@@ -1,0 +1,16 @@
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Back past the last release commit, which says whose number it is.
+          fetch-depth: 100
+      # Without a release.toml nothing here is released, only checked.
+      - uses: lacodda/furca@v0.22.0
+        if: hashFiles('release.toml') != ''
+      # A number no tag has, a release commit that says it, and nothing of the
+      # next version since: so a fix pushed over a red release goes out under
+      # the same number, and work on what comes next never does.
+      - name: Is a release due
+        id: due
+        if: hashFiles('release.toml') != ''
+        run: furca release due
+

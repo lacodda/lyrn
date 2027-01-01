@@ -68,10 +68,12 @@ pub fn sources_for_host(form: Form, host: Option<&crate::host::Host>) -> Vec<Sou
 /// what `lyrn adopt` brings to one that lacks them.
 ///
 /// Hygiene and the gate, and nothing that depends on how the code is laid
-/// out. The release contour - `release.yml`, `publish.yml`, the npm wrapper,
-/// the installers - is part of the standard too, but its files only work
-/// together and against a particular package layout; adding them one by one
-/// beside an unknown build would add a workflow that fails on its first tag.
+/// out. `ci.yml` is the pass that releases, and asks nothing of a release
+/// where no `release.toml` says there are any. The rest of the contour -
+/// `release.toml`, `publish.yml`, the npm wrapper, the installers - is part of
+/// the standard too, but its files only work together and against a particular
+/// package layout; adding them one by one beside an unknown build would add a
+/// workflow that fails on its first release.
 /// Everything else a form writes and this list leaves out is named, with why,
 /// in `commands::adopt`'s tests: a file is adopted or the form's own, never
 /// forgotten.
@@ -85,6 +87,7 @@ pub const STANDARD: &[&str] = &[
     ".gitignore",
     ".mailmap",
     ".github/workflows/ci.yml",
+    ".github/workflows/rerun.yml",
     ".github/workflows/audit.yml",
     ".github/workflows/shopfronts.yml",
     ".github/ISSUE_TEMPLATE/bug_report.yml",

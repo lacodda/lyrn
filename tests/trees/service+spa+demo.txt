@@ -9,7 +9,7 @@ Would create 69 files in `demo-tool`:
   │   │   ├── audit.yml
   │   │   ├── ci.yml
   │   │   ├── image.yml
-  │   │   ├── release.yml
+  │   │   ├── rerun.yml
   │   │   └── shopfronts.yml
   │   ├── pull_request_template.md
   │   └── release-notes.md

@@ -1,0 +1,10 @@
+      # Last, so that a run which stopped before it can be started again. An
+      # early build is never "the latest", which is what the installers bring.
+      - name: Put the release out
+        if: steps.still.outputs.due == 'true'
+        run: |
+          if [ "$EARLY" = true ]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi

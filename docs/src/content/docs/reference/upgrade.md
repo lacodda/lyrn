@@ -68,8 +68,8 @@ merge. A header of the repository's own, the same one its `cliff.toml` names, is
 that pair already and is left alone. A file checked out with `\r\n` line ends is
 merged on its lines and written back with them.
 
-The `ci` job that ends `ci.yml` - the one check a release tag waits for - comes
-out of the merge waiting for every other job of the file, the repository's own
+The `ci` job of `ci.yml` - the one check a release waits for - comes
+out of the merge waiting for every other job that checks the commit, the repository's own
 included: the standard's list names only the jobs the standard writes, and a
 `frontend` it did not write would otherwise go unwaited for.
 
@@ -83,8 +83,17 @@ lines; the step list names them. On the way a script gets the `shell:` a step
 of an action has to name, and a package install the `if: runner.os` of its
 system, since the action runs in every job that builds. A step that needs a
 secret or a variable of the repository's own, or a time limit, stays in its
-job: a step of an action has none of them. A
-release.yml the standard does not merge keeps its own until a person moves it.
+job: a step of an action has none of them.
+
+`release.toml`, `publish.yml` and the `release.yml` that earlier versions of the
+standard wrote are the repository's own, and an upgrade does not touch them. The
+standard 2027.1 has `ci.yml` put the release out by itself, and what those files
+say has to agree with it. Where it does not - a `release.yml` that would make the
+page a second time, a `publish.yml` that waits for a tag nobody pushes - the
+upgrade writes its files, names each place and how to put it right, commits
+nothing and ends with exit code 1.
+[Moving a repository](/concepts/one-pass-release/#moving-a-repository) goes
+through it step by step.
 
 The shopfronts' `check` job comes out running where the program goes out - on
 Windows for a program whose release attaches only Windows archives - whatever

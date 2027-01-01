@@ -7,7 +7,7 @@
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
       # A version is published once: a re-run - after the first publish by
       # hand, or for a tag pushed again - skips it instead of failing on it.
@@ -18,12 +18,12 @@
           if curl -sf "https://crates.io/api/v1/crates/{{ name }}/$version" -H 'user-agent: {{ name }}-publish' > /dev/null; then
             echo "published=true" >> "$GITHUB_OUTPUT"
             echo "{{ name }} $version is on crates.io already"
+          elif ! curl -sf https://crates.io/api/v1/crates/{{ name }} -H 'user-agent: {{ name }}-publish' > /dev/null; then
+            echo "::error::crates.io has no crate {{ name }} yet, and nobody to trust for it: publish the first version by hand - cargo publish - then name this workflow as its trusted publisher"
+            exit 1
           else
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
-      # The first publish of a crate is by hand: a trusted publisher cannot be
-      # attached to a crate that does not exist yet. Set one up on crates.io
-      # after that first release, and this job takes over.
       - name: Get a crates.io token (OIDC trusted publishing)
         if: steps.check.outputs.published == 'false'
         uses: rust-lang/crates-io-auth-action@v1
@@ -44,7 +44,7 @@
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ inputs.tag }}
       # npm >= 11.5.1 exchanges the OIDC token itself (trusted publishing);
       # provenance is attached automatically.
       - uses: actions/setup-node@v7
@@ -52,14 +52,17 @@
           node-version: 24
           check-latest: true
           registry-url: https://registry.npmjs.org
-      # The first publish is by hand, as for the crate; a version npm holds
-      # already is skipped.
+      # A version npm holds already is skipped; the first one is by hand, as
+      # for the crate.
       - name: Publish
         working-directory: npm
         run: |
           version=$(node -p "require('./package.json').version")
           if npm view "{{ name }}@$version" version > /dev/null 2>&1; then
             echo "{{ name }}@$version is on npm already"
+          elif ! npm view {{ name }} version > /dev/null 2>&1; then
+            echo "::error::npm has no package {{ name }} yet: publish the first version by hand - npm publish in npm/ - then name this workflow as its trusted publisher"
+            exit 1
           else
             npm publish
           fi

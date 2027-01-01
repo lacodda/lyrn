@@ -8,7 +8,7 @@ Would create 56 files in `demo-tool`:
   │   ├── workflows/
   │   │   ├── audit.yml
   │   │   ├── ci.yml
-  │   │   ├── release.yml
+  │   │   ├── rerun.yml
   │   │   └── shopfronts.yml
   │   ├── pull_request_template.md
   │   └── release-notes.md

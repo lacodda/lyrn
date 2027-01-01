@@ -77,12 +77,6 @@ pub fn sources() -> Vec<SourceFile> {
             addon: None,
         },
         SourceFile {
-            path: ".github/workflows/ci.yml",
-            contents: Contents::Text(include_str!("desktop/github/ci.yml.tmpl")),
-            executable: false,
-            addon: None,
-        },
-        SourceFile {
             path: ".gitignore",
             contents: Contents::Text(concat!(include_str!("desktop/gitignore.tmpl"), include_str!("community/gitignore.tmpl"))),
             executable: false,

@@ -90,8 +90,9 @@ version, one description, only commands that exist - and `lyrn ci` runs the CI
 the push would start on a clean copy of the commit, so a red run is seen here
 first.
 
-Every form writes the `release.toml` furca's release engine releases it from.
-After the tag, `lyrn check --release --install` checks what went out - the
+Every form releases in one pass: `ci.yml` checks the release commit, packs what
+it checked, tags it and puts it out, by the `release.toml` furca's release
+engine reads. After that, `lyrn check --release --install` checks what went out - the
 page, the registries, the `Checked live` list of its notes, the build its
 installer puts in place. When the standard moves on, `lyrn upgrade` merges what
 changed into the repository's files and commits it as one change.

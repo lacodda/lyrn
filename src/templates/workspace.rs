@@ -16,7 +16,7 @@ use crate::templates::cli;
 pub const MANIFEST: &str = include_str!("workspace/template.toml");
 
 /// Files the cli form writes at the root that the workspace provides itself.
-const OVERRIDDEN: &[&str] = &["Cargo.toml", "README.md", ".github/workflows/ci.yml", ".github/workflows/publish.yml"];
+const OVERRIDDEN: &[&str] = &["Cargo.toml", "README.md", ".github/workflows/publish.yml"];
 
 /// Whether a cli file belongs inside the binary's crate rather than at the
 /// repository root: its Rust, and what its build reads.
@@ -158,18 +158,12 @@ pub fn sources() -> Vec<SourceFile> {
             addon: None,
         },
         SourceFile {
-            path: ".github/workflows/ci.yml",
-            contents: Contents::Text(include_str!("workspace/github/ci.yml.tmpl")),
-            executable: false,
-            addon: None,
-        },
-                include_str!("community/release/winget.yml.tmpl"),
-        SourceFile {
             path: ".github/workflows/publish.yml",
             contents: Contents::Text(concat!(
                 include_str!("community/release/publish-head.yml.tmpl"),
                 include_str!("community/release/wait.yml.tmpl"),
                 include_str!("workspace/github/publish.yml.tmpl"),
+                include_str!("community/release/winget.yml.tmpl"),
             )),
             executable: false,
             addon: None,

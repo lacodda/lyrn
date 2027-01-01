@@ -440,7 +440,6 @@ mod tests {
             &[
                 "release.toml",
                 ".github/release-notes.md",
-                ".github/workflows/release.yml",
                 ".github/workflows/publish.yml",
                 ".github/workflows/image.yml",
                 "npm/",

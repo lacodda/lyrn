@@ -111,7 +111,7 @@ Would create 49 files in `demo-app`:
   │   ├── workflows/
   │   │   ├── audit.yml
   │   │   ├── ci.yml
-  │   │   ├── release.yml
+  │   │   ├── rerun.yml
   │   │   └── shopfronts.yml
   │   ├── pull_request_template.md
   │   └── release-notes.md

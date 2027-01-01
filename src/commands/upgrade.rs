@@ -32,8 +32,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 use crate::cli::{IdentityArgs, UpgradeArgs};
+use crate::commands::check::pass;
 use crate::commands::doctor::changelog::is_release;
-use crate::commands::doctor::summary;
+use crate::commands::doctor::{Finding, Repo, summary};
 use crate::commands::new::{Wanted, build_context};
 use crate::fail::Recipe;
 use crate::generate::{self, Plan};
@@ -136,6 +137,7 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
         step.write(&root)?;
     }
 
+    let left = left_to_move(&root, &touched, &sides.new);
     let conflicted: Vec<&&Step> = touched.iter().filter(|s| matches!(s.action, Action::Conflict(_))).collect();
     let subject = &sides.subject;
     let paths: Vec<String> = touched.iter().map(|s| posix(&s.path)).collect();
@@ -149,7 +151,15 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
             sides.to,
             sides.whose,
         );
+        say_what_to_move(&left);
         say!("Resolve them, then commit the upgrade:");
+        say!("  git add {}", paths.join(" "));
+        say!("  git commit -m \"{subject}\"");
+        return Ok(false);
+    }
+    if !left.is_empty() {
+        say_what_to_move(&left);
+        say!("Then commit the upgrade:");
         say!("  git add {}", paths.join(" "));
         say!("  git commit -m \"{subject}\"");
         return Ok(false);
@@ -166,6 +176,46 @@ pub fn run(args: UpgradeArgs) -> Result<bool, Box<dyn Error>> {
     step!("\nCommitted: {subject}");
     step!("  git show --stat    # what the upgrade changed");
     Ok(true)
+}
+
+/// What the upgrade changed the meaning of in files it does not merge. A
+/// release's own files - `release.toml`, `publish.yml`, the `release.yml` older
+/// standards wrote - are the repository's; the `ci.yml` of the standard is not,
+/// and once it puts the release out they have to agree with it. A repository
+/// left between the two would release twice, or publish nothing.
+fn left_to_move(root: &Path, touched: &[&Step], new: &Plan) -> Vec<Finding> {
+    let ci = Path::new(summary::FILE);
+    if !touched.iter().any(|step| step.path == ci) {
+        return Vec::new();
+    }
+    // The standard's own text: the merged one may be waiting for a hand.
+    let written = new
+        .files
+        .iter()
+        .find(|f| f.path == ci)
+        .map(|f| String::from_utf8_lossy(&f.contents).into_owned());
+    let files = Repo::on_disk(root).files;
+    pass::findings(root, &files, &|file| {
+        if file == summary::FILE {
+            written.clone()
+        } else {
+            std::fs::read_to_string(root.join(file)).ok()
+        }
+    })
+}
+
+fn say_what_to_move(left: &[Finding]) {
+    if left.is_empty() {
+        return;
+    }
+    say!("\nci.yml now puts a release out by itself, and these are yours to bring in line with it:");
+    for finding in left {
+        say!("  - {}", finding.what);
+        if let Some(fix) = &finding.fix {
+            say!("    {fix}");
+        }
+    }
+    say!("How a repository moves, step by step: https://lyrn.lacodda.com/concepts/one-pass-release/\n");
 }
 
 /// The two versions an upgrade merges between, rendered for the repository,

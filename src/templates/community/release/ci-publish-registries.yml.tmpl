@@ -1,0 +1,15 @@
+      # A tag pushed with the workflow's own token starts nothing, so the
+      # registries are asked for by name. They stay in a workflow of their own:
+      # each trusts publish.yml and no other file. An early build goes to none -
+      # there it would be what everybody installs.
+      - name: Send it to the registries
+        if: steps.still.outputs.due == 'true' && env.EARLY != 'true'
+        run: |
+          # The tag is seconds old, and GitHub may not know of it yet.
+          for attempt in 1 2 3 4 5; do
+            if gh workflow run publish.yml --ref "$TAG" -f tag="$TAG"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

@@ -1,0 +1,7 @@
+      # A draft an earlier attempt left is not a release, and goes.
+      - name: Lay out the release page
+        if: steps.still.outputs.due == 'true'
+        run: |
+          gh release delete "$TAG" --yes 2> /dev/null || true
+          gh release create "$TAG" --draft --prerelease="$EARLY" --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file release-notes.md

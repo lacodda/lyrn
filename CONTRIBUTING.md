@@ -6,8 +6,8 @@
 $ cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-The same commands CI runs on Linux, macOS and Windows, so a green terminal
-means a green pull request. `rust-version` in `Cargo.toml` is a promise to
+The same commands CI runs on Linux and Windows - on macOS too in a release and
+once a day - so a green terminal means a green pull request. `rust-version` in `Cargo.toml` is a promise to
 anyone running `cargo install`, and a CI job builds on exactly that version.
 
 The tests are only half of it. A template that does not build is not a

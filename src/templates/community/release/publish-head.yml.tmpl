@@ -1,11 +1,9 @@
 name: Publish
 
-# Started by the tag push itself, not by the release event: release.yml
-# creates the release with GITHUB_TOKEN, and such events start no other
-# workflow. workflow_dispatch publishes a tag again.
+# Started by ci.yml when it puts a release out: the tag is pushed with
+# GITHUB_TOKEN, and such a push starts no workflow by itself. By hand for a tag
+# whose packages did not make it.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:

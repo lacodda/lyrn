@@ -953,9 +953,9 @@ dependencies = [
 
 [[package]]
 name = "furca-core"
-version = "0.21.0"
+version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce5994776f64e2393ae3f2197500f8e90637ed067a5949774b33514c0ff051e5"
+checksum = "90fdff2e16d4f985ad548cc7c414c050412e66975474391e7e3ab094757c4cea"
 dependencies = [
  "gix",
  "serde",
@@ -964,9 +964,9 @@ dependencies = [
 
 [[package]]
 name = "furca-release"
-version = "0.21.0"
+version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f0562cae8a26bdd0bb2d11c74ab65c0e54b49e4edd6304d8bc4d9cbd8ce6e43"
+checksum = "5e3b21126733568d2a7acecb081545b8bc040fbd780b1cbb1f28a9f08e601ca3"
 dependencies = [
  "furca-core",
  "git-cliff-core",

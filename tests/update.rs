@@ -29,7 +29,7 @@ fn exe() -> String {
     format!("lyrn{}", std::env::consts::EXE_SUFFIX)
 }
 
-/// The release archive for `target`, packed as release.yml packs it - a
+/// The release archive for `target`, packed as ci.yml packs it - a
 /// directory named for the release with the program inside - by the system's
 /// tar: a zip on Windows, a gzipped tarball elsewhere.
 fn pack(dir: &Path, target: &str, program: &[u8]) -> (String, Vec<u8>) {

@@ -1,0 +1,8 @@
+      - name: Tag the commit
+        if: steps.still.outputs.due == 'true'
+        run: |
+          if [ -z "$(git ls-remote origin "refs/tags/$TAG")" ]; then
+            git -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" \
+              tag -a "$TAG" -m "$TAG"
+            git push origin "refs/tags/$TAG"
+          fi

@@ -1,0 +1,11 @@
+
+  # The tag is set here and nowhere else, so it only ever names a commit this
+  # run found green.
+  publish:
+    name: publish
+    needs: [plan, ci]
+    # A fork takes the commits of this repository and not its releases.
+    if: needs.plan.outputs.due == 'true' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write

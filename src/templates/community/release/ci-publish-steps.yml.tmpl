@@ -1,0 +1,39 @@
+    concurrency:
+      group: publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      EARLY: ${{ needs.plan.outputs.early }}
+    steps:
+      - uses: actions/checkout@v7
+      # A fix pushed while the release commit was still being checked is a
+      # release of the same number: whichever is green first goes out. A run that
+      # stopped between the tag and the page goes on from there.
+      - name: Is it still due
+        id: still
+        run: |
+          tagged="$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)"
+          draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || true)"
+          if [ -n "$tagged" ] && { [ "$tagged" != "$GITHUB_SHA" ] || [ "$draft" = false ]; }; then
+            echo "::notice::$TAG went out from another run"
+          else
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The changelog's section for the version, as it is written there, then
+      # .github/release-notes.md: the checklist ticked once the release has been
+      # through it.
+      - name: Write the release notes
+        if: steps.still.outputs.due == 'true'
+        run: |
+          awk -v heading="## [$VERSION]" '
+            index($0, heading) == 1 { inside = 1; next }
+            inside && /^## \[/ { exit }
+            inside { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+          echo >> release-notes.md
+          cat .github/release-notes.md >> release-notes.md

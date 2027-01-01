@@ -153,12 +153,6 @@ pub fn sources() -> Vec<SourceFile> {
             addon: None,
         },
         SourceFile {
-            path: ".github/workflows/ci.yml",
-            contents: Contents::Text(include_str!("mono/github/ci.yml.tmpl")),
-            executable: false,
-            addon: None,
-        },
-        SourceFile {
             path: ".github/workflows/publish.yml",
             contents: Contents::Text(concat!(
                 include_str!("community/release/publish-head.yml.tmpl"),

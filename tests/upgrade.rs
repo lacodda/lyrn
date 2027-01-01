@@ -261,6 +261,71 @@ fn a_place_both_changed_is_left_marked_and_uncommitted() {
     assert!(doctor.contains("1 file keeps a place `lyrn upgrade` left for a hand: lyrn.toml"), "{doctor}");
 }
 
+/// The files of the release are the repository's own, and from 2027.1 on
+/// ci.yml puts the release out by itself: what no longer agrees with it is
+/// named and nothing is committed, or the next release would go out twice and
+/// its packages not at all.
+#[test]
+fn a_release_made_from_a_tag_is_left_for_a_person_to_move() {
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = machine.project_on_the_oldest(dir.path());
+    let workflows = root.join(".github/workflows");
+    let written = fs::read_to_string(workflows.join("ci.yml")).unwrap();
+    let publish = fs::read_to_string(workflows.join("publish.yml")).unwrap();
+
+    // The repository as the standard before left it.
+    let before = "2026.12.2";
+    let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/standard/archive");
+    let index: toml::Table = toml::from_str(&fs::read_to_string(archive.join(format!("{before}.toml"))).unwrap()).unwrap();
+    let ci = index["files"]["cli"][".github/workflows/ci.yml"].as_str().unwrap();
+    let ci = fs::read_to_string(archive.join("blobs").join(format!("{ci}.tmpl"))).unwrap();
+    assert!(!ci.contains("refs/tags/"), "the ci.yml of {before} released already");
+    fs::write(workflows.join("ci.yml"), ci).unwrap();
+    let stamp = fs::read_to_string(root.join("lyrn.toml")).unwrap();
+    fs::write(
+        root.join("lyrn.toml"),
+        stamp.replace(&format!("standard = \"{OLDEST}\""), &format!("standard = \"{before}\"")),
+    )
+    .unwrap();
+    fs::remove_file(workflows.join("rerun.yml")).unwrap();
+    let on_a_tag = "on:\n  push:\n    tags: ['v*']\njobs:\n  out:\n    runs-on: ubuntu-latest\n    steps:\n";
+    fs::write(
+        workflows.join("release.yml"),
+        format!("{on_a_tag}      - run: gh release create \"$GITHUB_REF_NAME\"\n"),
+    )
+    .unwrap();
+    fs::write(workflows.join("publish.yml"), format!("{on_a_tag}      - run: cargo publish\n")).unwrap();
+    machine.git(&root, &["add", "-A"]);
+    machine.git(&root, &["commit", "--quiet", "--no-verify", "-m", "chore: as it was"]);
+    let head = machine.git(&root, &["rev-parse", "HEAD"]);
+
+    let (report, passed) = machine.upgrade(&root, &["--yes"]);
+    assert!(!passed, "a release left between two shapes passed:\n{report}");
+    for said in [
+        "ci.yml now puts a release out by itself",
+        "delete .github/workflows/release.yml",
+        "publish.yml, which nothing can start",
+        "https://lyrn.lacodda.com/concepts/one-pass-release/",
+        &format!("git commit -m \"chore(standard): take the line's standard {}\"", current()),
+    ] {
+        assert!(report.contains(said), "no `{said}` in:\n{report}");
+    }
+    assert_eq!(machine.git(&root, &["rev-parse", "HEAD"]), head, "half a move was committed");
+    assert_eq!(fs::read_to_string(workflows.join("ci.yml")).unwrap(), written);
+    assert!(workflows.join("rerun.yml").exists());
+
+    // Moved as the page says, the three agree.
+    let check = || {
+        let out = common::lyrn().arg("check").arg(&root).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert!(check().contains("✗ release"), "{}", check());
+    fs::remove_file(workflows.join("release.yml")).unwrap();
+    fs::write(workflows.join("publish.yml"), publish).unwrap();
+    assert!(check().contains("✓ release"), "{}", check());
+}
+
 #[test]
 fn a_repository_without_lyrn_toml_is_sent_to_adopt() {
     let machine = Machine::new();

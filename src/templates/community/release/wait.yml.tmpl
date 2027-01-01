@@ -4,35 +4,25 @@
   # that failed to build should reach no registry at all. Every job below
   # needs this one.
   release:
-    name: Wait for the release
+    name: The release is out
     runs-on: ubuntu-latest
     permissions:
-      actions: read
       contents: read
-    timeout-minutes: 90
     steps:
-      - name: Wait for release.yml on the tag's commit
+      # ci.yml starts this and puts the page out right after.
+      - name: Wait for its page
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag }}
         run: |
-          set -euo pipefail
-          sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
-          started=$(date +%s)
-          while :; do
-            run=$(gh run list --workflow release.yml --commit "$sha" --limit 1 \
-              --json status,conclusion,url --jq '.[0] // {} | "\(.status // "none") \(.conclusion // "none") \(.url // "-")"')
-            read -r status conclusion url <<< "$run"
-            case "$status/$conclusion" in
-              completed/success) echo "release.yml put $TAG out: $url"; exit 0 ;;
-              completed/*) echo "release.yml ended '$conclusion' for $TAG: $url" >&2; exit 1 ;;
-              none/*)
-                if [ $(( $(date +%s) - started )) -gt 600 ]; then
-                  echo "release.yml has not started for $TAG in ten minutes" >&2
-                  exit 1
-                fi
-                ;;
-            esac
-            sleep 30
+          for attempt in $(seq 40); do
+            draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || true)"
+            if [ "$draft" = false ]; then
+              echo "$TAG is out"
+              exit 0
+            fi
+            sleep 15
           done
+          echo "$TAG has no release page, or it is still a draft: ci.yml puts it out" >&2
+          exit 1

@@ -7,7 +7,7 @@
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ inputs.tag }}
       - uses: pnpm/action-setup@v6
       # npm >= 11.5.1 exchanges the OIDC token itself (trusted publishing);
       # provenance is attached automatically.

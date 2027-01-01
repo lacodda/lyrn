@@ -19,6 +19,14 @@ the newest, merging each change into the files as they are now, and
 never changes once a release of lyrn has carried it: a later change to a file of
 the standard is a new version, and a second one in a month is `2026.11.1`.
 
+## 2027.1
+
+- ci.yml releases in one pass: a commit that carries a new version is checked, packed by the jobs that tested it, tagged once all of them are green, and put out. Nothing is built a second time after the tag, and there is no release.yml. `lyrn upgrade` brings the file, names what in the repository's own release.toml, publish.yml and release.yml no longer agrees with it, and leaves the upgrade uncommitted until it does; `lyrn check` holds them to each other.
+- macOS is asked for by a release, once a day and by hand rather than on every push, and not by an early build. `lyrn doctor` names a ci.yml that still asks for it on every push.
+- ci.yml can be started by hand, and rerun.yml is a file of the standard: a run GitHub had no machine for is started again without anybody watching. `lyrn doctor --fix` adds `workflow_dispatch` where it is missing.
+- The branch `next` of the next major version is checked as `main` is, and an early build - 2.0.0-alpha.1 - goes out from it as a pre-release and to no registry. `lyrn doctor` has a rule for it: a push to `next` starts CI, and every release of `main` is on it.
+- In the files a project starts with rather than the standard's: the publish.yml of the cli and workspace forms sends each version to winget once WINGET_TOKEN is set, says so and passes until then, and says what to do about a package a registry has never seen. `lyrn doctor --fix` adds the winget job.
+
 ## 2026.12.2
 
 - shopfronts.yml downloads lyrn's installer whole before it runs it, and asks again when the network fails: an answer of 503 used to pass the step that installs and stop the next one with "lyrn: command not found".

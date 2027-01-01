@@ -158,43 +158,120 @@ fn files_named(root: &Path, name: &str) -> Vec<String> {
     found
 }
 
+/// Every tree a release goes out of: the forms, and lyrn itself.
+fn trees() -> Vec<(String, Option<tempfile::TempDir>, PathBuf)> {
+    let mut trees: Vec<(String, Option<tempfile::TempDir>, PathBuf)> = forms()
+        .map(|form| {
+            let (dir, root) = generate(form, &[]);
+            (form.to_string(), Some(dir), root)
+        })
+        .collect();
+    trees.push(("lyrn".to_string(), None, Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()));
+    trees
+}
+
+/// The scripts of a job, one after another.
+fn scripts(job: &Yaml) -> String {
+    let steps = job["steps"].as_vec().expect("a job has steps");
+    steps.iter().filter_map(|s| s["run"].as_str()).collect::<Vec<_>>().join("\n")
+}
+
+/// A release is one pass of ci.yml: the job that asks furca whether one is due,
+/// the checks, the job that answers for all of them, and the one that sets the
+/// tag - after it, so a tag only ever names a commit found green. Nothing else
+/// of the repository releases, and the engine that decides is the one lyrn
+/// itself is built with.
+#[test]
+fn every_release_is_one_pass() {
+    let manifest = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
+    let manifest: toml::Table = toml::from_str(&manifest).unwrap();
+    let engine = match &manifest["dependencies"]["furca-release"] {
+        toml::Value::String(version) => version.clone(),
+        table => table["version"].as_str().unwrap().to_string(),
+    };
+    for (name, _dir, root) in &trees() {
+        assert!(
+            !root.join(".github/workflows/release.yml").exists(),
+            "{name}: a release.yml beside the pass releases twice"
+        );
+        let ci = workflow(root, "ci.yml").unwrap_or_else(|| panic!("{name}: no ci.yml"));
+        let jobs = jobs(&ci);
+        let job = |id: &str| {
+            jobs.iter()
+                .find(|(i, _)| i == id)
+                .map(|(_, job)| *job)
+                .unwrap_or_else(|| panic!("{name}: no `{id}` job"))
+        };
+
+        let plan = job("plan");
+        assert!(scripts(plan).contains("furca release due"), "{name}: `plan` does not ask furca");
+        let action = plan["steps"]
+            .as_vec()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["uses"].as_str())
+            .find(|u| u.starts_with("lacodda/furca@"));
+        assert_eq!(action, Some(format!("lacodda/furca@v{engine}").as_str()), "{name}");
+
+        let publish = job("publish");
+        assert!(needs(publish).contains(&"ci".to_string()), "{name}: the tag does not wait for `ci`");
+        let tags = |job: &Yaml| job["steps"].as_vec().is_some() && scripts(job).contains("refs/tags/$TAG\"\n");
+        for (id, job) in &jobs {
+            assert_eq!(tags(job), id == "publish", "{name}: `{id}`");
+        }
+        // The page is put out last: a run that stopped before is started again.
+        let script = scripts(publish);
+        let order = ["gh release create", "git push origin", "--draft=false"].map(|step| script.find(step).unwrap_or_else(|| panic!("{name}: no `{step}`")));
+        assert!(order.is_sorted(), "{name}: {order:?}");
+
+        let mut before: Vec<String> = needs(job("ci"));
+        before.extend(["ci".to_string(), "publish".to_string()]);
+        for (id, _) in &jobs {
+            assert!(before.contains(id), "{name}: `ci` does not wait for `{id}`");
+        }
+
+        assert!(
+            root.join(".github/workflows/rerun.yml").is_file(),
+            "{name}: nothing starts a run again that had no machine"
+        );
+    }
+}
+
 /// Nothing goes to a registry before the release is out: an npm wrapper
 /// downloads its binary from the release page, and published first it
 /// answers `npm install` with a 404 until the archives arrive - lyrn 2.10.0
-/// did, on the CI of its templates. Every job of every publish workflow,
-/// lyrn's own included, needs the one that waits for release.yml, and that
-/// one waits for the workflow the repository actually has.
+/// did, on the CI of its templates. A tag pushed with the workflow's own token
+/// starts nothing, so the pass starts publish.yml by name, and every job there
+/// needs the one that waits for the page.
 #[test]
 fn every_publish_waits_for_the_release() {
     let mut held = 0;
-    let mut roots: Vec<(String, tempfile::TempDir, PathBuf)> = Vec::new();
-    for form in forms() {
-        let (dir, root) = generate(form, &[]);
-        roots.push((form.to_string(), dir, root));
-    }
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
-    let mut trees: Vec<(String, PathBuf)> = roots.iter().map(|(f, _, r)| (f.clone(), r.clone())).collect();
-    trees.push(("lyrn".to_string(), own));
-
-    for (name, root) in &trees {
-        let Some(publish) = workflow(root, "publish.yml") else { continue };
-        assert!(
-            root.join(".github/workflows/release.yml").is_file(),
-            "{name}: publish.yml waits for a release.yml that is not there"
-        );
+    for (name, _dir, root) in &trees() {
+        let ci = workflow(root, "ci.yml").unwrap();
+        let ci = jobs(&ci);
+        let (_, pass) = ci.iter().find(|(id, _)| id == "publish").unwrap();
+        let starts = scripts(pass).contains("gh workflow run publish.yml --ref \"$TAG\" -f tag=\"$TAG\"");
+        let may_start = pass["permissions"]["actions"].as_str() == Some("write");
+        let config = furca_release::Config::load(root).unwrap();
+        let Some(publish) = workflow(root, "publish.yml") else {
+            assert!(!starts && !may_start, "{name}: the pass starts a publish.yml that is not there");
+            assert_eq!(config.ci.publish, None, "{name}");
+            assert!(config.package.is_empty(), "{name}: nothing publishes the packages of release.toml");
+            continue;
+        };
+        assert!(starts && may_start, "{name}: the pass does not start publish.yml");
+        assert_eq!(config.ci.publish.as_deref(), Some("publish.yml"), "{name}");
+        assert!(publish["on"]["push"].is_badvalue(), "{name}: publish.yml starts on a push as well");
+        assert!(!publish["on"]["workflow_dispatch"]["inputs"]["tag"].is_badvalue(), "{name}");
         let jobs = jobs(&publish);
         let (_, wait) = jobs
             .iter()
             .find(|(id, _)| id == "release")
             .unwrap_or_else(|| panic!("{name}: publish.yml has no `release` job to wait with"));
-        let script: String = wait["steps"].as_vec().unwrap().iter().filter_map(|s| s["run"].as_str()).collect();
+        let script = scripts(wait);
         assert!(
-            script.contains("--workflow release.yml"),
-            "{name}: the `release` job does not wait for release.yml"
-        );
-        assert!(
-            script.contains("completed/success"),
-            "{name}: the `release` job does not insist on a green release"
+            script.contains("--json isDraft") && script.contains("= false"),
+            "{name}: the `release` job does not wait for the page"
         );
         for (id, job) in jobs.iter().filter(|(id, _)| id != "release") {
             assert!(
@@ -213,30 +290,15 @@ fn every_publish_waits_for_the_release() {
 /// hand.
 #[test]
 fn every_release_page_ends_with_the_checklist() {
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
-    let mut trees: Vec<(String, Option<tempfile::TempDir>, PathBuf)> = forms()
-        .map(|form| {
-            let (dir, root) = generate(form, &[]);
-            (form.to_string(), Some(dir), root)
-        })
-        .collect();
-    trees.push(("lyrn".to_string(), None, own));
-
-    for (name, _dir, root) in &trees {
-        let release = workflow(root, "release.yml").unwrap_or_else(|| panic!("{name}: no release.yml writes the release page"));
-        let steps: Vec<&Yaml> = jobs(&release).iter().flat_map(|(_, job)| job["steps"].as_vec().unwrap().iter()).collect();
-        let writes = steps
-            .iter()
-            .filter_map(|s| s["run"].as_str())
-            .any(|run| run.contains("cat .github/release-notes.md >> release-notes.md"));
-        assert!(writes, "{name}: release.yml does not end the notes with .github/release-notes.md");
-        let page = steps
-            .iter()
-            .find(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("softprops/action-gh-release")))
-            .unwrap_or_else(|| panic!("{name}: release.yml creates no release"));
-        assert_eq!(
-            page["with"]["body_path"].as_str(),
-            Some("release-notes.md"),
+    for (name, _dir, root) in &trees() {
+        let ci = workflow(root, "ci.yml").unwrap();
+        let script: String = jobs(&ci).iter().filter(|(id, _)| id == "publish").map(|(_, job)| scripts(job)).collect();
+        assert!(
+            script.contains("cat .github/release-notes.md >> release-notes.md"),
+            "{name}: the notes do not end with .github/release-notes.md"
+        );
+        assert!(
+            script.contains("--notes-file release-notes.md"),
             "{name}: the release is not written from the notes"
         );
 
@@ -245,6 +307,52 @@ fn every_release_page_ends_with_the_checklist() {
         let boxes = notes.lines().filter(|l| l.starts_with("- [ ] ")).count();
         assert!(boxes >= 2, "{name}: the checklist has {boxes} boxes:\n{notes}");
         assert!(notes.contains("Run by hand"), "{name}: {notes}");
+    }
+}
+
+/// What the pass packs is what release.toml says the page carries, and
+/// `lyrn check` finds the two in agreement in every form.
+#[test]
+fn the_pass_and_release_toml_agree_in_every_form() {
+    for form in forms() {
+        let (_dir, root) = generate(form, &[]);
+        commit(&root);
+        let report = run(&root);
+        let release = report
+            .lines()
+            .find(|l| l.split_whitespace().nth(1) == Some("release"))
+            .unwrap_or_else(|| panic!("{form}: {report}"));
+        assert!(
+            release.starts_with('✓') && release.ends_with("; ci.yml puts it out in one pass"),
+            "{form}: {report}"
+        );
+    }
+
+    let (_dir, root) = generate("cli", &[]);
+    let ci = root.join(".github/workflows/ci.yml");
+    let text = fs::read_to_string(&ci).unwrap();
+    let packed = "macOS) target=aarch64-apple-darwin;";
+    assert!(text.contains(packed));
+    fs::write(&ci, text.replace("aarch64-apple-darwin", "x86_64-apple-darwin")).unwrap();
+    commit(&root);
+    let report = run(&root);
+    assert!(
+        report.contains("release.toml promises an archive for aarch64-apple-darwin, and ci.yml names no such target"),
+        "{report}"
+    );
+}
+
+/// GitHub has few machines with macOS: a push is not one that waits for them.
+#[test]
+fn no_push_asks_for_macos() {
+    for form in forms() {
+        let (_dir, root) = generate(form, &[]);
+        commit(&root);
+        let out = common::lyrn().args(["ci", "--list"]).current_dir(&root).output().unwrap();
+        let listed = String::from_utf8(out.stdout).unwrap();
+        assert!(out.status.success(), "{form}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(listed.contains("ci.yml") && !listed.contains("computed when"), "{form}: {listed}");
+        assert!(!listed.to_lowercase().contains("macos"), "{form}: {listed}");
     }
 }
 
@@ -303,7 +411,7 @@ fn a_linux_build_that_only_new_machines_start_is_said() {
     let report = run(&root);
     assert!(!said(&report), "{report}");
 
-    let workflow = root.join(".github/workflows/release.yml");
+    let workflow = root.join(".github/workflows/ci.yml");
     for file in [
         workflow.clone(),
         root.join("release.toml"),
@@ -315,11 +423,11 @@ fn a_linux_build_that_only_new_machines_start_is_said() {
         fs::write(&file, text.replace("x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu")).unwrap();
     }
     let report = run(&root);
-    assert!(said(&report) && report.contains(".github/workflows/release.yml"), "{report}");
+    assert!(said(&report) && report.contains(".github/workflows/ci.yml"), "{report}");
     assert!(!report.contains("✗ installers"), "a warning, not a failure:\n{report}");
 
     let text = fs::read_to_string(&workflow).unwrap();
-    let older = text.replacen("- os: ubuntu-latest", "- os: ubuntu-22.04", 1);
+    let older = text.replace("ubuntu-latest", "ubuntu-22.04");
     assert_ne!(older, text);
     fs::write(&workflow, older).unwrap();
     let report = run(&root);
@@ -419,13 +527,18 @@ fn the_unix_installer_is_a_script_sh_accepts() {
 }
 
 /// The summary job answers for every other one: a job added without being
-/// named in its `needs` is one a release tag would never wait for.
+/// named in its `needs` is one a release would never wait for. What waits for
+/// the summary - the job that puts the release out - is not one of them.
 fn assert_ci_answers_for_every_job(workflow: &Yaml, whose: &str) {
     let jobs = jobs(workflow);
     let (_, ci) = jobs.iter().find(|(id, _)| id == "ci").unwrap_or_else(|| panic!("{whose}: no `ci` job"));
     assert_eq!(ci["name"].as_str(), Some("ci"), "{whose}: the check is named `ci`");
     assert_eq!(ci["if"].as_str(), Some("always()"), "{whose}: a skipped summary would count as passed");
-    let mut wanted: Vec<String> = jobs.iter().map(|(id, _)| id.clone()).filter(|id| id != "ci").collect();
+    let mut wanted: Vec<String> = jobs
+        .iter()
+        .filter(|(id, job)| id != "ci" && !needs(job).iter().any(|need| need == "ci"))
+        .map(|(id, _)| id.clone())
+        .collect();
     let mut named = needs(ci);
     wanted.sort();
     named.sort();

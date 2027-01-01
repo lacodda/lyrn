@@ -1,0 +1,13 @@
+  # A run GitHub lost cannot be started again; this starts another on the same
+  # commit.
+  workflow_dispatch:
+
+# A pull request is checked as it is now. A commit on a branch is checked to the
+# end whatever comes after it: it may be a release, and one cut short looks like
+# a branch nobody checked.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read

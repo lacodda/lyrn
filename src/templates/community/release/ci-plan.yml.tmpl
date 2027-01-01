@@ -1,0 +1,13 @@
+
+# One pass from a release commit to the release: the commit that carries a new
+# number is checked here, and when all of it is green the last job tags it and
+# puts the release out. Any other commit is only checked.
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+      version: ${{ steps.due.outputs.version }}
+      tag: ${{ steps.due.outputs.tag }}
+      early: ${{ steps.due.outputs.early }}

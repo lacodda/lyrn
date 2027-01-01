@@ -189,12 +189,6 @@ pub fn sources() -> Vec<SourceFile> {
             addon: None,
         },
         SourceFile {
-            path: ".github/workflows/ci.yml",
-            contents: Contents::Text(include_str!("service/github/ci.yml.tmpl")),
-            executable: false,
-            addon: None,
-        },
-        SourceFile {
             path: "lyrn.toml",
             contents: Contents::Text(include_str!("community/lyrn.toml.tmpl")),
             executable: false,

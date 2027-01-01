@@ -1,0 +1,9 @@
+name: CI
+
+on:
+  push:
+    # `next` holds the next major version, and its early builds go out from it.
+    branches: [main, next]
+    paths-ignore: ['docs/**']
+  pull_request:
+    paths-ignore: ['docs/**']

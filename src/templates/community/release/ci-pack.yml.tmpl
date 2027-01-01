@@ -1,0 +1,46 @@
+      # What was just checked is what goes out: built once, on the machine that
+      # ran its tests.
+      - name: Pack the archive
+        if: needs.plan.outputs.due == 'true'
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          case "$RUNNER_OS" in
+            Windows) target=x86_64-pc-windows-msvc; built=target/release ;;
+            Linux) target=x86_64-unknown-linux-musl; built="target/$target/release" ;;
+            macOS) target=aarch64-apple-darwin; built="target/$target/release" ;;
+          esac
+          name="{{ bin_name }}-$TAG-$target"
+          mkdir -p "$name" archives
+          cp LICENSE README.md "$name"
+          case "$RUNNER_OS" in
+            Windows)
+              test "$(rustc -vV | sed -n 's/^host: //p')" = "$target"
+              cp "$built/{{ bin_name }}.exe" "$name"
+              7z a -tzip "archives/$name.zip" "$name" > /dev/null
+              ;;
+            Linux)
+              # Anything it is linked to is something a machine may not have.
+              file "$built/{{ bin_name }}" | grep -E 'static(ally|-pie) linked'
+              cp "$built/{{ bin_name }}" "$name"
+              tar czf "archives/$name.tar.gz" "$name"
+              ;;
+            macOS)
+              test "$(lipo -archs "$built/{{ bin_name }}")" = arm64
+              # An arm64 program with no signature does not start at all.
+              codesign --verify "$built/{{ bin_name }}"
+              cp "$built/{{ bin_name }}" "$name"
+              tar czf "archives/$name.tar.gz" "$name"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        if: needs.plan.outputs.due == 'true'
+        with:
+          name: page-${{ matrix.os }}
+          path: archives
+          if-no-files-found: error
+          retention-days: 7
+          # The archives are compressed already.
+          compression-level: 0
+

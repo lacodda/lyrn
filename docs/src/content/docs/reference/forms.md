@@ -729,18 +729,20 @@ so a release goes out the same way from each:
   installers put a program on a machine, `[post.deploy]` where turnout puts a
   service or an app on its stand. `furca release plan` reads it on the first
   day; [`lyrn check`](/reference/check/#release) holds it on every commit.
-- **`.github/workflows/release.yml`** - the release page of a tag. The cli,
-  workspace and plugin forms build an archive for each target and attach it;
-  the others attach nothing. The notes are the changelog's section for the tag,
-  then `.github/release-notes.md`.
+- **`.github/workflows/ci.yml`** - checks every commit, and puts out the one
+  that carries a new version: [a release in one pass](/concepts/one-pass-release/).
+  The cli, workspace and plugin forms pack an archive for each target where they
+  tested it and attach it to the page; the others attach nothing. The notes are
+  the changelog's section for the version, then `.github/release-notes.md`.
+  `rerun.yml` beside it starts again a run GitHub had no machine for.
 - **`.github/release-notes.md`** - the `Checked live` list every release's
   notes end with: a box for how the release reaches a machine - installed from
   its page, deployed to its stand, added to an app - and one for running it by
   hand. They are ticked on the release page once they hold;
   [`lyrn check --release`](/reference/check/#live) says which are still empty.
 - **`.github/workflows/publish.yml`** - where the form publishes to a
-  registry, every job of it waits for `release.yml` to finish green on the
-  tag's commit. An npm wrapper downloads its binary from the release page, so a
+  registry. `ci.yml` starts it after the tag, and every job of it waits for the
+  release page to be out. An npm wrapper downloads its binary from the release page, so a
   package published first answers `npm install` with a 404 until the archives
   arrive; and a release that failed to build reaches no registry at all.
 

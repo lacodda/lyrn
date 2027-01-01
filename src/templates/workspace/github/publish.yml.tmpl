@@ -7,7 +7,7 @@
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
       # The first publish of each crate is by hand: a trusted publisher cannot
       # be attached to a crate that does not exist yet. Publish both by hand
@@ -32,7 +32,13 @@
             status=$(curl -s -o /dev/null -w '%{http_code}' -A '{{ name }}-publish' "https://crates.io/api/v1/crates/$crate/$version")
             case "$status" in
               200) echo "$crate $version is on crates.io already" ;;
-              404) cargo publish --package "$crate" ;;
+              404)
+                if ! curl -sf -A '{{ name }}-publish' "https://crates.io/api/v1/crates/$crate" > /dev/null; then
+                  echo "::error::crates.io has no crate $crate yet, and nobody to trust for it: publish its first version by hand - cargo publish --package $crate - then name this workflow as its trusted publisher"
+                  exit 1
+                fi
+                cargo publish --package "$crate"
+                ;;
               *) echo "crates.io answered $status for $crate $version" >&2; exit 1 ;;
             esac
           done
@@ -48,7 +54,7 @@
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ inputs.tag }}
       # npm >= 11.5.1 exchanges the OIDC token itself (trusted publishing);
       # provenance is attached automatically.
       - uses: actions/setup-node@v7
@@ -56,14 +62,17 @@
           node-version: 24
           check-latest: true
           registry-url: https://registry.npmjs.org
-      # The first publish is by hand, as for the crates; a version npm holds
-      # already is skipped.
+      # A version npm holds already is skipped; the first one is by hand, as
+      # for the crates.
       - name: Publish
         working-directory: npm
         run: |
           version=$(node -p "require('./package.json').version")
           if npm view "{{ name }}@$version" version > /dev/null 2>&1; then
             echo "{{ name }}@$version is on npm already"
+          elif ! npm view {{ name }} version > /dev/null 2>&1; then
+            echo "::error::npm has no package {{ name }} yet: publish the first version by hand - npm publish in npm/ - then name this workflow as its trusted publisher"
+            exit 1
           else
             npm publish
           fi

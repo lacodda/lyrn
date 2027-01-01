@@ -35,7 +35,8 @@ const EVERY_FORM: &[&str] = &[
     ".github/pull_request_template.md",
     ".github/workflows/audit.yml",
     ".github/workflows/shopfronts.yml",
-    ".github/workflows/release.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/rerun.yml",
     ".github/release-notes.md",
     "release.toml",
     "docs/adr/0001-record-architecture-decisions.md",
@@ -105,14 +106,14 @@ pub fn sources(form: Form) -> Vec<SourceFile> {
         text("assets/logo-s.svg", include_str!("dowel/marks/lacodda-S.svg")),
     ];
 
-    // The release contour every form shares: what furca's engine releases,
-    // the checklist every release's notes end with, and - where the form
-    // attaches no binaries - the workflow that writes the release page.
+    // The release contour every form shares: the CI that checks a commit and,
+    // when it is a release, puts it out; what starts that run again when
+    // GitHub had no machine for it; what furca's engine releases; and the
+    // checklist every release's notes end with.
+    files.push(text(".github/workflows/ci.yml", ci(form)));
+    files.push(text(".github/workflows/rerun.yml", include_str!("community/release/rerun.yml.tmpl")));
     files.push(text("release.toml", release_toml(form)));
     files.push(text(".github/release-notes.md", release_notes(form)));
-    if !builds_binaries(form) {
-        files.push(text(".github/workflows/release.yml", include_str!("community/release/notes-only.yml.tmpl")));
-    }
 
     if has_crates(form) {
         files.push(text("deny.toml", include_str!("community/deny.toml.tmpl")));
@@ -136,10 +137,174 @@ pub fn has_crates(form: Form) -> bool {
     !matches!(form, Form::Spa | Form::Mono | Form::Docs)
 }
 
-/// Whether a form's own release.yml builds binaries for the release page. The
-/// others share one that writes the page's notes and attaches nothing.
-pub fn builds_binaries(form: Form) -> bool {
-    matches!(form, Form::Cli | Form::Workspace | Form::Plugin)
+/// `ci.yml`: one pass from a release commit to the release. What starts it, the
+/// job that asks furca whether a release is due, the form's own gate, the one
+/// job that answers for all of them, and the job that puts the release out.
+///
+/// Written from pieces rather than kept whole in every form: the pass is one,
+/// and eight copies of it are eight places to forget the next fix.
+fn ci(form: Form) -> &'static str {
+    // What starts the run; `daily` for a form checked on macOS, which a push
+    // is not.
+    macro_rules! head {
+        (daily) => {
+            concat!(
+                include_str!("community/release/ci-on.yml.tmpl"),
+                include_str!("community/release/ci-daily.yml.tmpl"),
+                include_str!("community/release/ci-head.yml.tmpl"),
+            )
+        };
+        (pushed) => {
+            concat!(
+                include_str!("community/release/ci-on.yml.tmpl"),
+                include_str!("community/release/ci-head.yml.tmpl"),
+            )
+        };
+    }
+    // The first job; `systems` where its answer names the machines.
+    macro_rules! plan {
+        (systems) => {
+            concat!(
+                include_str!("community/release/ci-plan.yml.tmpl"),
+                include_str!("community/release/ci-plan-systems.yml.tmpl"),
+                include_str!("community/release/ci-plan-steps.yml.tmpl"),
+            )
+        };
+        (one) => {
+            concat!(
+                include_str!("community/release/ci-plan.yml.tmpl"),
+                include_str!("community/release/ci-plan-steps.yml.tmpl"),
+            )
+        };
+    }
+    macro_rules! cargo {
+        () => {
+            include_str!("community/release/ci-cargo.yml.tmpl")
+        };
+    }
+    // The job that answers for the form's own, named here.
+    macro_rules! summary {
+        ($needs:literal) => {
+            concat!(
+                include_str!("community/release/ci-summary-head.yml.tmpl"),
+                $needs,
+                include_str!("community/release/ci-summary.yml.tmpl"),
+            )
+        };
+    }
+    // The last job: with `files` on the page or `bare`, and the registries.
+    macro_rules! publish {
+        (files, registries) => {
+            publish!(@ include_str!("community/release/ci-publish-files.yml.tmpl"), registries)
+        };
+        (bare, registries) => {
+            publish!(@ include_str!("community/release/ci-publish-bare.yml.tmpl"), registries)
+        };
+        (@ $page:expr, registries) => {
+            concat!(
+                include_str!("community/release/ci-publish.yml.tmpl"),
+                include_str!("community/release/ci-publish-starts.yml.tmpl"),
+                include_str!("community/release/ci-publish-steps.yml.tmpl"),
+                $page,
+                include_str!("community/release/ci-publish-tag.yml.tmpl"),
+                include_str!("community/release/ci-publish-registries.yml.tmpl"),
+                include_str!("community/release/ci-publish-out.yml.tmpl"),
+            )
+        };
+        (files) => {
+            publish!(@ include_str!("community/release/ci-publish-files.yml.tmpl"))
+        };
+        (bare) => {
+            publish!(@ include_str!("community/release/ci-publish-bare.yml.tmpl"))
+        };
+        (@ $page:expr) => {
+            concat!(
+                include_str!("community/release/ci-publish.yml.tmpl"),
+                include_str!("community/release/ci-publish-steps.yml.tmpl"),
+                $page,
+                include_str!("community/release/ci-publish-tag.yml.tmpl"),
+                include_str!("community/release/ci-publish-out.yml.tmpl"),
+            )
+        };
+    }
+    // The gate of a program that goes out as archives: checked and packed on
+    // each system, then built on the oldest Rust it promises.
+    macro_rules! program {
+        ($steps:literal, $msrv:literal) => {
+            concat!(
+                include_str!("community/release/ci-check.yml.tmpl"),
+                include_str!($steps),
+                include_str!("community/release/ci-pack.yml.tmpl"),
+                include_str!($msrv),
+            )
+        };
+    }
+    match form {
+        Form::Cli => concat!(
+            head!(daily),
+            cargo!(),
+            plan!(systems),
+            program!("cli/github/ci.yml.tmpl", "cli/github/ci-msrv.yml.tmpl"),
+            summary!("      - check\n      - msrv\n"),
+            publish!(files, registries),
+        ),
+        Form::Workspace => concat!(
+            head!(daily),
+            cargo!(),
+            plan!(systems),
+            program!("workspace/github/ci.yml.tmpl", "workspace/github/ci-msrv.yml.tmpl"),
+            summary!("      - check\n      - msrv\n"),
+            publish!(files, registries),
+        ),
+        // A plugin is a cli its host runs: the same gate, and no registry.
+        Form::Plugin => concat!(
+            head!(daily),
+            cargo!(),
+            plan!(systems),
+            program!("cli/github/ci.yml.tmpl", "cli/github/ci-msrv.yml.tmpl"),
+            summary!("      - check\n      - msrv\n"),
+            publish!(files),
+        ),
+        Form::Desktop => concat!(
+            head!(daily),
+            cargo!(),
+            plan!(systems),
+            include_str!("desktop/github/ci.yml.tmpl"),
+            summary!("      - frontend\n      - rust\n      - msrv\n"),
+            publish!(bare),
+        ),
+        Form::TauriPlugin => concat!(
+            head!(daily),
+            cargo!(),
+            plan!(systems),
+            include_str!("tauri-plugin/github/ci.yml.tmpl"),
+            summary!("      - rust\n      - guest\n      - msrv\n"),
+            publish!(bare, registries),
+        ),
+        Form::Mono => concat!(
+            head!(pushed),
+            plan!(one),
+            include_str!("mono/github/ci.yml.tmpl"),
+            summary!("      - check\n"),
+            publish!(bare, registries),
+        ),
+        Form::Service => concat!(
+            head!(pushed),
+            cargo!(),
+            plan!(one),
+            include_str!("service/github/ci.yml.tmpl"),
+            summary!("      - check\n      - database\n{{#spa}}\n      - frontend\n{{/spa}}\n      - msrv\n"),
+            publish!(bare),
+        ),
+        Form::Spa => concat!(
+            head!(pushed),
+            plan!(one),
+            include_str!("spa/github/ci.yml.tmpl"),
+            summary!("      - gate\n"),
+            publish!(bare),
+        ),
+        Form::Docs => unreachable!("the docs form adds to a repository, which has a CI of its own"),
+    }
 }
 
 /// `release.toml`: the head every form shares, then the form's manifests,

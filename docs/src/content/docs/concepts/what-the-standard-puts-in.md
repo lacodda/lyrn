@@ -10,7 +10,8 @@ is there because leaving it out costs more later.
 
 | File | Why it is there |
 | --- | --- |
-| `.github/workflows/ci.yml` | The gate, running exactly what `pnpm lint` runs locally |
+| `.github/workflows/ci.yml` | The gate, running exactly what `pnpm lint` runs locally - and, for a commit that carries a new version, [the release](/concepts/one-pass-release/) |
+| `.github/workflows/rerun.yml` | A run GitHub had no machine for is started again without anybody watching |
 | `cliff.toml`, `CHANGELOG.md` | The changelog is generated from the history, a release at a time with `git cliff --prepend`, so the history has to be worth generating from |
 | `docs/adr/` | Decisions outlive the conversation that produced them |
 | `.editorconfig` | Indentation stops being a matter of whose editor opened the file |
@@ -51,8 +52,7 @@ do if it is not.
 
 Some builds need a program the runner lacks: protoc for a crate that compiles
 protocol buffers, NASM for an image codec. Said in a job of ci.yml, it has to
-be said again in every job that builds, in release.yml and in the shopfronts
-- and the standard's own lines are right beside it, so the next version of the
+be said again in every job that builds and in the shopfronts - and the standard's own lines are right beside it, so the next version of the
 standard meets it in every file.
 
 So every job of the standard that builds, right after its Rust cache, takes

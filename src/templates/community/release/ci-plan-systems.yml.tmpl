@@ -1,0 +1,8 @@
+      # GitHub has few machines with macOS, and a push has waited an hour for
+      # one: they take a release, the daily run and whoever asks by hand. An
+      # early build is not made for them.
+      os: >-
+        ${{ (steps.due.outputs.due == 'true' && steps.due.outputs.early != 'true'
+        || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+        || '["ubuntu-latest", "windows-latest"]' }}

@@ -1,7 +1,8 @@
 # How {{ name }} is released, read by furca's release engine: `furca release
 # plan` says what the next release is and what stands in its way, `furca
-# release run` carries it out - bump, changelog, gate, commit, push, green CI,
-# tag, publish - and checks what went out. `lyrn check` reads it too.
+# release run` makes the release commit and pushes it, waits while ci.yml checks
+# it, tags it and puts it out, and checks what went out. `lyrn check` reads it
+# too.
 # Reference: https://lacodda.github.io/furca/reference/release/
 
 [project]

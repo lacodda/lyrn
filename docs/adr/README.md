@@ -23,3 +23,4 @@ earlier one says so; the earlier one is marked superseded rather than deleted.
 | [0016](0016-turnout-reads-turnout-json-itself.md) | turnout reads turnout.json itself | Accepted |
 | [0017](0017-adopt-writes-what-new-writes-but-the-form-s-own.md) | adopt writes what new writes, but the form's own | Accepted |
 | [0018](0018-one-static-archive-for-every-linux.md) | One static archive for every Linux | Accepted |
+| [0019](0019-a-release-in-one-pass-of-ci.md) | A release in one pass of ci.yml | Accepted |

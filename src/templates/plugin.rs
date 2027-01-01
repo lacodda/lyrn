@@ -75,8 +75,6 @@ fn shared() -> Vec<SourceFile> {
             ".gitignore",
             concat!(include_str!("plugin/gitignore.tmpl"), include_str!("community/gitignore.tmpl")),
         ),
-        text(".github/workflows/ci.yml", include_str!("plugin/github/ci.yml.tmpl")),
-        text(".github/workflows/release.yml", include_str!("plugin/github/release.yml.tmpl")),
         text("docs/adr/0003-the-plugin-is-a-subprocess.md", include_str!("plugin/docs-adr-0003.md.tmpl")),
         // The line's lyrn.toml, and what only a plugin has to say.
         text(
