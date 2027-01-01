@@ -189,12 +189,14 @@ synced between machines, pasted into issues and committed by accident.
 **`self-update`** adds a command that reports whether a newer release exists,
 and what to run to install it:
 
+<!-- historical versions -->
 ```console
 $ my-tool self-update
 A newer release is available: v1.4.0 (this is 1.3.2)
 Install it with:
   curl -fsSL https://raw.githubusercontent.com/owner/my-tool/main/tools/install.sh | sh
 ```
+<!-- /historical versions -->
 
 It reads the tag from the redirect `/releases/latest` performs rather than the
 REST API, which is capped at 60 unauthenticated calls an hour per address.

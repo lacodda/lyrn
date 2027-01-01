@@ -3,7 +3,7 @@ title: A release in one pass
 description: The commit that carries a new version is checked, packed, tagged and put out by one run of ci.yml - and how a repository that releases some other way moves to it.
 ---
 
-A release starts with a commit: `chore(release): v1.4.0`, the new number in the
+A release starts with a commit: `chore(release): vX.Y.Z`, the new number in the
 manifests and its section in the changelog. `furca release run` makes it and
 pushes it. Everything after that is one run of `.github/workflows/ci.yml`, the
 same file that checks every other commit.
@@ -30,7 +30,7 @@ commit goes out under the same number, since no tag has it yet.
 publisher by the name of its file. `ci.yml` starts it by name: a tag pushed with
 the workflow's own token starts nothing by itself. The first version of a
 package is published by hand - a registry has nobody to trust for a name it has
-never seen - and `gh workflow run publish.yml -f tag=v1.4.0` sends the rest of a
+never seen - and `gh workflow run publish.yml -f tag=vX.Y.Z` sends the rest of a
 release that a registry refused halfway.
 
 winget is one of them for the cli and workspace forms. It takes a version as a
