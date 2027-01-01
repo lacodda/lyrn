@@ -304,7 +304,7 @@ fn a_release_made_from_a_tag_is_left_for_a_person_to_move() {
     assert!(!passed, "a release left between two shapes passed:\n{report}");
     for said in [
         "ci.yml now puts a release out by itself",
-        "delete .github/workflows/release.yml",
+        "`git rm .github/workflows/release.yml`",
         "publish.yml, which nothing can start",
         "https://lyrn.lacodda.com/concepts/one-pass-release/",
         &format!("git commit -m \"chore(standard): take the line's standard {}\"", current()),

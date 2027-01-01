@@ -120,7 +120,7 @@ fn second_page(pass: &Pass, other: &Workflow) -> Option<Finding> {
             pass.workflow.name()
         ))
         .fix(format!(
-            "delete {}: what it packs is packed by the jobs of {} that check it",
+            "`git rm {}`: what it packs is packed by the jobs of {} that check it",
             other.file,
             pass.workflow.name()
         ))

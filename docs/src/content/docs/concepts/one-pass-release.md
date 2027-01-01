@@ -61,8 +61,10 @@ is left red.
 `main` goes on releasing small ones, and an early build of it goes out from
 there: the version `2.0.0-alpha.1` in the manifests of a release commit on
 `next`. Its page is a pre-release, never the latest one, so nobody's installer
-brings it unasked; it is not built for macOS; and it goes to no registry, where it would
-be what everybody installs.
+brings it unasked; it is not built for macOS; and it goes to no registry, where
+it would be what everybody installs. Whoever wants the early builds of a program
+with [`self-update`](/reference/forms/#add-ons-1) asks it for them with
+`--channel alpha`.
 
 After every release from `main`, merge `main` into `next`.
 [`lyrn doctor`](/reference/doctor/#next) says when that was forgotten, and when
@@ -76,7 +78,7 @@ starts. [`lyrn upgrade`](/reference/upgrade/) brings the new `ci.yml` and
 repository's own. It names what no longer agrees and leaves the upgrade
 uncommitted:
 
-1. **Delete `.github/workflows/release.yml`.** Whatever it did beyond building
+1. **`git rm .github/workflows/release.yml`.** Whatever it did beyond building
    and attaching archives - a licence copied into one, a program started on
    another Linux - moves to the job of `ci.yml` that packs.
 2. **Start `publish.yml` by hand alone.** Its `on:` keeps `workflow_dispatch`
@@ -85,7 +87,8 @@ uncommitted:
    `ref: ${{ github.event_name == ... }}` becomes `ref: ${{ inputs.tag }}`.
    `lyrn new <name> --form <form>` in an empty directory writes one to copy.
 3. **Read `release.toml` again.** `[page] assets` lists what the pass packs, and
-   `[ci] publish` stays `publish.yml`.
+   `[ci] publish` stays `publish.yml`. A program that looks for a newer one of
+   itself names `channels.json` there too, and the pass writes it.
 
 Then [`lyrn check`](/reference/check/#release) holds the three to each other,
 and `git commit` with the message the upgrade printed finishes it. The first
