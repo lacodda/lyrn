@@ -35,7 +35,7 @@ const DOWEL = join(ROOT, 'src/templates/dowel')
 
 /** The registry components some template writes. Adding a name here is half
  * the work; the other half is a `SourceFile` in the form that uses it. */
-const PRIMITIVES = ['button', 'field', 'input', 'panel', 'alert', 'password-field']
+const PRIMITIVES = ['button', 'field', 'input', 'panel', 'alert', 'password-field', 'splash']
 
 /** Every block dowel publishes is one `--with block:<x>` away: a block is
  * taken whole, the day dowel has it, rather than the day it is listed here.

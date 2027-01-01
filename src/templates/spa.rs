@@ -144,6 +144,21 @@ pub fn sources() -> Vec<SourceFile> {
             executable: false,
             addon: None,
         },
+        // What the page shows before the bundle has loaded, and dowel's Splash
+        // it is drawn with.
+        SourceFile {
+            path: "src/Opening.tsx",
+            contents: Contents::Text(include_str!("spa/src/Opening.tsx.tmpl")),
+            executable: false,
+            addon: None,
+        },
+        SourceFile {
+            path: "src/Opening.test.tsx",
+            contents: Contents::Text(include_str!("spa/src/Opening.test.tsx.tmpl")),
+            executable: false,
+            addon: None,
+        },
+        dowel::copy("splash").source(None),
         // The one primitive the starting screen presses. A raw `<button>` is
         // refused by dowel's lint outside `components/ui/`, and a copy is how
         // every product of the line gets its Button.
@@ -154,6 +169,13 @@ pub fn sources() -> Vec<SourceFile> {
         SourceFile {
             path: "public/favicon.svg",
             contents: Contents::Text(include_str!("dowel/marks/lacodda-S.svg")),
+            executable: false,
+            addon: None,
+        },
+        // The same mark at level M, for the 56px the opening picture draws it at.
+        SourceFile {
+            path: "public/mark.svg",
+            contents: Contents::Text(include_str!("dowel/marks/lacodda-M.svg")),
             executable: false,
             addon: None,
         },

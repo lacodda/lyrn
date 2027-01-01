@@ -61,7 +61,8 @@ image as the window's icon.
 
 Beyond that canon, every copy the repository already keeps is drawn again where
 it is: any other `.ico`, a site's header (`src/assets/logo.svg`, the L master)
-and favicon (`favicon.svg`, the S master), every `apple-touch-icon.png`, the
+and favicon (`favicon.svg`, the S master), the mark an app opens with
+(`public/mark.svg`, the M master), every `apple-touch-icon.png`, the
 square PNGs in `src-tauri/icons/`, and the icons a web app's
 `manifest.webmanifest` lists - all but a maskable one, which is drawn with room
 for the mask the mark has not got. A copy is kept where it is, not created

@@ -190,6 +190,7 @@ fn master_of(path: &str) -> Option<&'static str> {
         // instead, below.
         "apple-touch-icon.png" if path.starts_with("docs/") => Some(TOUCH),
         "logo.svg" if path.ends_with("src/assets/logo.svg") => Some(L),
+        "mark.svg" if path.ends_with("public/mark.svg") => Some(M),
         _ => None,
     }
 }
@@ -203,6 +204,7 @@ fn what_it_shows(path: &str) -> &'static str {
     match path.rsplit('/').next() {
         Some("favicon.svg") => "a favicon is the S tile, the one level that reads in a tab",
         Some("logo.svg") => "a site's header is the L mark",
+        Some("mark.svg") => "the opening picture draws it at 56px, where M reads",
         _ => "the touch icon is drawn once, in assets/",
     }
 }
@@ -247,6 +249,8 @@ mod tests {
     fn a_copy_is_held_to_the_master_its_place_calls_for() {
         assert_eq!(master_of("docs/public/favicon.svg"), Some(S));
         assert_eq!(master_of("web/public/favicon.svg"), Some(S));
+        assert_eq!(master_of("web/public/mark.svg"), Some(M));
+        assert_eq!(master_of("docs/src/mark.svg"), None);
         assert_eq!(master_of("docs/src/assets/logo.svg"), Some(L));
         assert_eq!(master_of("docs/site/src/assets/logo.svg"), Some(L));
         assert_eq!(master_of("docs/public/apple-touch-icon.png"), Some(TOUCH));

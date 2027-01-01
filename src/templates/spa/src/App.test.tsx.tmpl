@@ -53,6 +53,13 @@ describe('App', () => {
 {{/router}}
 {{#auth}}
 
+  it('keeps the opening picture until the server has said who it is', async () => {
+    renderApp()
+    expect(screen.getByRole('status').textContent).toContain('{{ title }}')
+    expect(await screen.findByRole('heading', { name: '{{ title }}' })).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('says who is signed in', async () => {
     renderApp()
     expect(await screen.findByText('Ada')).toBeTruthy()

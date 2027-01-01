@@ -1,4 +1,4 @@
-Would create 58 files in `demo-tool`:
+Would create 62 files in `demo-tool`:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/
@@ -27,11 +27,13 @@ Would create 58 files in `demo-tool`:
   │   ├── icon-192.png
   │   ├── icon-512.png
   │   ├── manifest.webmanifest
+  │   ├── mark.svg
   │   └── sw.js
   ├── src/
   │   ├── components/
   │   │   └── ui/
-  │   │       └── button.tsx
+  │   │       ├── button.tsx
+  │   │       └── splash.tsx
   │   ├── lib/
   │   │   ├── query.test.ts
   │   │   ├── query.ts
@@ -41,6 +43,8 @@ Would create 58 files in `demo-tool`:
   │   │   └── Home.tsx
   │   ├── App.test.tsx
   │   ├── App.tsx
+  │   ├── Opening.test.tsx
+  │   ├── Opening.tsx
   │   ├── main.tsx
   │   ├── pwa.test.ts
   │   ├── pwa.ts

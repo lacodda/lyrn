@@ -4,6 +4,7 @@ import { Navigate, Route, Routes } from 'react-router'
 {{#auth}}
 import { Button } from '@/components/ui/button'
 import { useSession } from '@/lib/session'
+import { Opening } from '@/Opening'
 import { SignIn } from '@/pages/SignIn'
 {{/auth}}
 import { Home } from '@/pages/Home'
@@ -13,8 +14,9 @@ export function App() {
 {{#auth}}
   const { user, signOut } = useSession()
   // The session is asked of the server on every load; until it answers there
-  // is nothing true to show - not the sign-in form, not the application.
-  if (user === undefined) return null
+  // is nothing true to show - not the sign-in form, not the application - so
+  // the picture the page opened with stays.
+  if (user === undefined) return <Opening />
   if (user === null) return <SignIn />
 
   return (

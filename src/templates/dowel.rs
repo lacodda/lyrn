@@ -117,6 +117,7 @@ const SPA_PLACES: &[(&str, &str)] = &[
     ("@ui/input.tsx", "src/components/ui/input.tsx"),
     ("@ui/panel.tsx", "src/components/ui/panel.tsx"),
     ("@ui/alert.tsx", "src/components/ui/alert.tsx"),
+    ("@ui/splash.tsx", "src/components/ui/splash.tsx"),
     ("@ui/password-field.tsx", "src/components/ui/password-field.tsx"),
     ("@components/blocks/login-screen.tsx", "src/components/blocks/login-screen.tsx"),
 ];

@@ -1,0 +1,22 @@
+import { Splash } from '@/components/ui/splash'
+
+/**
+ * What the window shows while the application is opening.
+ *
+ * Drawn in two places, and one picture: index.html carries it as HTML, so that
+ * it is there before the script has run, and a screen with nothing true to show
+ * yet renders it again on the same spot. Opening.test.tsx holds the two
+ * together. So it reads nothing a page cannot know - no state, no theme, and no
+ * words in the person's language.
+ */
+export function Opening() {
+  return (
+    <Splash
+      mark={<img src="/mark.svg" alt="" className="size-full" />}
+      name="{{ title }}"
+{{^i18n}}
+      tagline="{{ description_html }}"
+{{/i18n}}
+    />
+  )
+}

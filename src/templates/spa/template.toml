@@ -14,7 +14,9 @@ standard = "2027.1"
 verbatim = [
   "cliff.toml",
   "public/favicon.svg",
+  "public/mark.svg",
   "src/components/ui/button.tsx",
+  "src/components/ui/splash.tsx",
   "src/components/ui/field.tsx",
   "src/components/ui/input.tsx",
   "src/components/ui/password-field.tsx",

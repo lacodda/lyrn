@@ -5,7 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ title }}</title>
     <meta name="description" content="{{ description_html }}" />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Named here rather than imported by main.tsx: what the page shows before
+         the script has run is drawn with it. -->
+    <link rel="stylesheet" href="/src/styles.css" />
 {{#pwa}}
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -13,7 +17,20 @@
 {{/pwa}}
   </head>
   <body>
-    <div id="root"></div>
+    <!-- src/Opening.tsx as HTML, shown until the script has run: a window is
+         never blank. React's first render takes its place. -->
+    <div id="root">
+      <div role="status" aria-live="polite" class="fixed inset-0 flex flex-col items-center justify-center gap-2.5 bg-bg px-6 text-center text-text select-none">
+        <div class="mb-1.5 size-14 shrink-0 [&>svg:not([class*=size-])]:size-full"><img src="/mark.svg" alt="" class="size-full" /></div>
+        <div class="text-2xl font-semibold tracking-[0.02em]">{{ title }}</div>
+{{^i18n}}
+        <div class="text-base text-dim">{{ description_html }}</div>
+{{/i18n}}
+        <div class="relative mt-4 h-0.5 w-40 shrink-0 overflow-hidden rounded-full bg-line forced-edge">
+          <div data-sweep="on" class="absolute top-0 h-full rounded-full bg-accent forced-fill -left-2/5 w-2/5 animate-[dowel-splash-sweep_1.1s_ease-in-out_infinite] motion-reduce:left-0 motion-reduce:w-full motion-reduce:animate-none"></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

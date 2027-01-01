@@ -57,7 +57,7 @@ A single-page application:
 | Styling | Tailwind 4 and the dowel theme |
 | Tests | Vitest with jsdom, Testing Library |
 | Lint | eslint, typescript-eslint, dowel's rules |
-| Primitives | dowel's Button, copied from the registry and held to it |
+| Primitives | dowel's Button and Splash, copied from the registry and held to it |
 
 A product of the line presses dowel's Button rather than a `<button>` - dowel's
 lint refuses the raw element outside `src/components/ui/` - so the project
@@ -127,6 +127,19 @@ dowel's refuses them. The copies come from inside lyrn, offline; later ones
 come from the dowel-ui the project installed, with
 [`lyrn add`](/reference/add/).
 
+### While it opens
+
+The first thing a browser paints is the product - its mark, its name, its line
+and a bar that sweeps - rather than a blank window waiting for the script.
+`index.html` carries that picture as HTML, `src/Opening.tsx` draws the same one
+with dowel's `Splash`, and a test holds the two together: changed in one place
+alone, the window would jump as it opens. React's first render takes the place
+of the page's half. With `--with auth` the picture then stays until the server
+has said who is signed in, where there used to be nothing.
+
+The page names its stylesheet itself, so the picture is drawn with the theme and
+its tokens, in the person's light or dark, and no colour is written twice.
+
 ### The favicon
 
 Every spa starts with the line's umbrella mark - lambda on graphite - at level
@@ -137,6 +150,11 @@ own, its `<code>-S.svg` from the same package replaces the file and the gate
 agrees, and `--accent <product>` starts there. The PWA icons, which have no SVG
 twin, are the plated mark rendered at their sizes; `lyrn.toml` records
 `mark = "placeholder"` until the project wears a mark of its own.
+
+`public/mark.svg` is the same mark at level M, for the opening picture, which
+draws it at 56px. [`lyrn assets`](/reference/assets/) writes both from the
+product's masters, and [`lyrn doctor`](/reference/doctor/#assets) holds both to
+them.
 
 ## cli
 
@@ -202,7 +220,7 @@ The `spa` stack with a Rust shell around it:
 | | |
 | --- | --- |
 | Shell | Tauri 2 |
-| Frontend | Everything the `spa` form writes |
+| Frontend | Everything the `spa` form writes, [the opening picture](#while-it-opens) included |
 | Commands | `src-tauri/src/commands.rs`, reachable from the webview |
 | Permissions | `src-tauri/capabilities/`, granted per window |
 | CI | The frontend gate, plus Rust on three platforms |

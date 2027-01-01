@@ -6,7 +6,7 @@ standard = "2027.1"
 # GitHub Actions writes `${{ }}`, which the renderer skips on its own, and the
 # compose file uses `${VAR}` - a single brace, which is not a placeholder. The
 # dowel copies are the registry's text, held to it by `check-registry.mjs`.
-verbatim = ["cliff.toml", "frontend/public/favicon.svg", "frontend/src/components/ui/button.tsx"]
+verbatim = ["cliff.toml", "frontend/public/favicon.svg", "frontend/public/mark.svg", "frontend/src/components/ui/button.tsx", "frontend/src/components/ui/splash.tsx"]
 
 [[hooks]]
 name = "Fetching dependencies"

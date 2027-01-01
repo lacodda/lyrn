@@ -270,6 +270,12 @@ pub fn outputs(repo: &Repo, mark: &Mark) -> Vec<Output> {
                 mark.s.source().to_vec(),
                 "a copy of the S master: a favicon reads in a tab".into(),
             );
+        } else if path.ends_with("public/mark.svg") {
+            add(
+                path.clone(),
+                mark.m.source().to_vec(),
+                "a copy of the M master: the opening picture draws it at 56px".into(),
+            );
         } else if path.ends_with("src/assets/logo.svg") && !path.starts_with("assets/") {
             add(path.clone(), mark.l.source().to_vec(), "a copy of the L master: a site's header".into());
         } else if file == "apple-touch-icon.png" {

@@ -17,7 +17,6 @@ import { SessionProvider } from '@/lib/session'
 {{#pwa}}
 import { registerServiceWorker } from '@/pwa'
 {{/pwa}}
-import '@/styles.css'
 
 const container = document.getElementById('root')
 if (!container) {

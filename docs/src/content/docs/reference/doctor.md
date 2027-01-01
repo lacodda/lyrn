@@ -189,7 +189,8 @@ Each level of the mark sits where its size calls for it: L from 64px up, M from
 `assets/logo.svg`, `assets/logo-m.svg` and `assets/logo-s.svg`, and a mark
 with only the first fails: one drawing at every size is the defect itself.
 Copies are held to their masters byte for byte - a site's header
-(`src/assets/logo.svg`) to L, every `favicon.svg` to S, the documentation
+(`src/assets/logo.svg`) to L, the mark an app opens with (`public/mark.svg`) to
+M, every `favicon.svg` to S, the documentation
 site's `apple-touch-icon.png` to the one in `assets/`. Each image inside an
 `.ico` is read against the levels the masters draw at its size, which tells all
 three apart: L at 32px is as much a finding as the S tile at 48px. An image not

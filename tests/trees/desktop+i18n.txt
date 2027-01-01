@@ -1,4 +1,4 @@
-Would create 62 files in `demo-tool`:
+Would create 66 files in `demo-tool`:
 
   ├── .github/
   │   ├── ISSUE_TEMPLATE/
@@ -22,11 +22,13 @@ Would create 62 files in `demo-tool`:
   │       ├── 0002-dependabot-is-off.md
   │       └── README.md
   ├── public/
-  │   └── favicon.svg
+  │   ├── favicon.svg
+  │   └── mark.svg
   ├── src/
   │   ├── components/
   │   │   └── ui/
-  │   │       └── button.tsx
+  │   │       ├── button.tsx
+  │   │       └── splash.tsx
   │   ├── i18n/
   │   │   ├── locales/
   │   │   │   ├── en.json
@@ -36,6 +38,8 @@ Would create 62 files in `demo-tool`:
   │   │   └── utils.ts
   │   ├── App.test.tsx
   │   ├── App.tsx
+  │   ├── Opening.test.tsx
+  │   ├── Opening.tsx
   │   ├── main.tsx
   │   ├── styles.css
   │   └── vite-env.d.ts
